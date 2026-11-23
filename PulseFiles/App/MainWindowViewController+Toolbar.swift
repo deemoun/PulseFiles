@@ -27,11 +27,11 @@ extension MainWindowViewController {
             return item
         case .toggleTerminal:
             let item = toolbarItem(itemIdentifier, label: "Beta Terminal".localized, symbol: "terminal", action: #selector(toolbarToggleTerminal(_:)))
-            item.view?.setAccessibilityIdentifier(AccessibilityIdentifiers.Toolbar.terminalToggle)
+            configureToggleButton(for: item, identifier: AccessibilityIdentifiers.Toolbar.terminalToggle)
             return item
         case .toggleSidebar:
             let item = toolbarItem(itemIdentifier, label: "Sidebar".localized, symbol: "sidebar.right", action: #selector(toolbarToggleSidebar(_:)))
-            item.view?.setAccessibilityIdentifier(AccessibilityIdentifiers.Toolbar.sidebarToggle)
+            configureToggleButton(for: item, identifier: AccessibilityIdentifiers.Toolbar.sidebarToggle)
             sidebarToolbarItem = item
             updateSidebarToolbarItem()
             return item
@@ -42,6 +42,17 @@ extension MainWindowViewController {
         default:
             return nil
         }
+    }
+
+    private func configureToggleButton(for item: NSToolbarItem, identifier: String) {
+        let button = NSButton(title: item.label, target: item.target, action: item.action)
+        button.bezelStyle = .texturedRounded
+        button.image = item.image
+        button.imagePosition = item.image == nil ? .noImage : .imageOnly
+        button.toolTip = item.toolTip
+        button.setAccessibilityLabel(item.label)
+        button.setAccessibilityIdentifier(identifier)
+        item.view = button
     }
 
     private func toolbarItem(_ identifier: NSToolbarItem.Identifier, label: String, symbol: String, action: Selector) -> NSToolbarItem {

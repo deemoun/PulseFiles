@@ -4,6 +4,8 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
+import PulseFilesServices
 @testable import PulseFilesPane
 
 final class FileSortingTests: XCTestCase {
@@ -151,7 +153,7 @@ final class FileSortingTests: XCTestCase {
         accessDate: Date? = nil
     ) -> FileItem {
         let resolvedTypeDescription = typeDescription ?? (isDirectory ? "Folder" : "File")
-        FileItem(
+        return FileItem(
             url: URL(fileURLWithPath: "/tmp/\(name)"),
             filename: name,
             displayName: name,

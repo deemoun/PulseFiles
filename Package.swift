@@ -65,8 +65,8 @@ let package = Package(
         ),
         .testTarget(name: "PulseFilesCoreTests", dependencies: ["PulseFilesModels", "PulseFilesUtilities"], path: "PulseFilesCoreTests"),
         .testTarget(name: "PulseFilesWorkflowsTests", dependencies: ["PulseFilesWorkflows", "PulseFilesModels", "PulseFilesUtilities"], path: "PulseFilesWorkflowsTests"),
-        .testTarget(name: "PulseFilesServicesTests", dependencies: ["PulseFilesServices", "PulseFilesModels", "PulseFilesUtilities"], path: "PulseFilesServicesTests"),
+        .testTarget(name: "PulseFilesServicesTests", dependencies: ["PulseFilesCapabilities", "PulseFilesServices", "PulseFilesModels", "PulseFilesUtilities"], path: "PulseFilesServicesTests"),
         .testTarget(name: "PulseFilesTests", dependencies: ["PulseFilesCapabilities", "PulseFiles", "PulseFilesAppCoordination", "PulseFilesPane", "PulseFilesSidebar", "PulseFilesSettings", "PulseFilesTerminal", "PulseFilesPresentationCommands", "PulseFilesPresentationSupport", "PulseFilesWorkflows", "PulseFilesServices", "PulseFilesModels", "PulseFilesUtilities"], path: "PulseFilesTests", exclude: ["TestSupport/README.md"]),
-        .testTarget(name: "PulseFilesAppKitUITests", dependencies: ["PulseFiles", "PulseFilesPane", "PulseFilesSidebar", "PulseFilesSettings", "PulseFilesPresentationSupport", "PulseFilesWorkflows", "PulseFilesServices", "PulseFilesModels", "PulseFilesUtilities"], path: "PulseFilesAppKitUITests", exclude: ["README.md"])
+        .testTarget(name: "PulseFilesAppKitUITests", dependencies: ["PulseFiles", "PulseFilesPane", "PulseFilesSidebar", "PulseFilesSettings", "PulseFilesPresentationSupport", "PulseFilesWorkflows", "PulseFilesServices", "PulseFilesModels", "PulseFilesUtilities", "PulseFilesAppCoordination", "PulseFilesCapabilities", "PulseFilesTerminal"], path: "PulseFilesAppKitUITests", exclude: ["README.md"])
     ]
 )

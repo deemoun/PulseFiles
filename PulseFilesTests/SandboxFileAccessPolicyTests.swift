@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Dmitry Yarygin
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import PulseFilesCapabilities
 import XCTest
 @testable import PulseFilesServices
 @testable import PulseFilesModels
@@ -350,18 +351,6 @@ final class SandboxFileAccessPolicyTests: XCTestCase {
     }
 }
 
-private struct FakeFolderAccessBookmarkResolver: FolderAccessBookmarkResolving {
-    func makeBookmarkData(for url: URL) throws -> Data {
-        Data(url.standardizedFileURL.path.utf8)
-    }
-
-    func resolveBookmarkData(_ data: Data) throws -> (url: URL, isStale: Bool) {
-        guard let path = String(data: data, encoding: .utf8) else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        return (URL(fileURLWithPath: path, isDirectory: true), false)
-    }
-}
 
 private func XCTAssertThrowsErrorAsync<T>(
     _ expression: () async throws -> T,

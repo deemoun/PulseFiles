@@ -4,6 +4,10 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
+import PulseFilesPresentationSupport
+import PulseFilesServices
+import PulseFilesUtilities
 @testable import PulseFilesPane
 @testable import PulseFilesSidebar
 @testable import PulseFilesSettings
@@ -12,24 +16,26 @@ import XCTest
 final class ControllerWiringUITests: XCTestCase {
     private var app: AppKitUIHarness!
 
-    override func setUp() {
-        super.setUp()
-        app = AppKitUIHarness()
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        app = try AppKitUIHarness()
         app.launch()
     }
 
     override func tearDown() {
-        app.close()
+        app?.close()
         app = nil
         super.tearDown()
     }
 
-    func testFirstLaunchBuildsTheAccessibleDualPaneSurface() {
+    func testFirstLaunchBuildsTheAccessibleDualPaneSurface() throws {
         // First-launch coverage: these are the identifiers that an external
         // UI driver uses to wait for the initial window and both panes.
         XCTAssertNotNil(app.window.contentView)
-        XCTAssertNotNil(app.element(AccessibilityIdentifiers.Pane.left))
-        XCTAssertNotNil(app.element(AccessibilityIdentifiers.Pane.right))
+        let left = try XCTUnwrap(app.element(AccessibilityIdentifiers.Pane.left))
+        XCTAssertGreaterThanOrEqual(left.bounds.width, 260)
+        let right = try XCTUnwrap(app.element(AccessibilityIdentifiers.Pane.right))
+        XCTAssertGreaterThanOrEqual(right.bounds.width, 260)
         XCTAssertNotNil(app.element(AccessibilityIdentifiers.Pane.leftTable))
         XCTAssertNotNil(app.element(AccessibilityIdentifiers.Pane.rightTable))
         XCTAssertNotNil(app.element(AccessibilityIdentifiers.Pane.leftBreadcrumb))
@@ -73,7 +79,7 @@ final class ControllerWiringUITests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         LocalizationConfiguration.configure(language: .english)
-        let controller = SettingsViewController(settings: SettingsService.testing(defaults: defaults), stagingCleanupService: StagingCleanupService(), scratchCleanupService: ScratchFolderCleanupService(), accessPolicy: .current, accessGrantService: .shared, standardFolderAccess: StandardFolderAccessService())
+        let controller = SettingsViewController(settings: SettingsService.testing(defaults: defaults), stagingCleanupService: StagingCleanupService(), scratchCleanupService: ScratchFolderCleanupService(), accessPolicy: SandboxFileAccessPolicy.current, accessGrantService: FolderAccessGrantService.shared, standardFolderAccess: StandardFolderAccessService(), folderSelection: AuthorizedFolderSelectionCoordinator(accessPolicy: .current, grantService: FolderAccessGrantService.shared))
         controller.loadViewIfNeeded()
         let selector = controller.appLanguageSelectorForTesting
 
@@ -85,7 +91,7 @@ final class ControllerWiringUITests: XCTestCase {
     }
 
     func testSettingsCategoriesSwitchStableRegisteredPages() throws {
-        let controller = SettingsViewController(settings: SettingsService.testing(defaults: .standard), stagingCleanupService: StagingCleanupService(), scratchCleanupService: ScratchFolderCleanupService(), accessPolicy: .current, accessGrantService: .shared, standardFolderAccess: StandardFolderAccessService())
+        let controller = SettingsViewController(settings: SettingsService.testing(defaults: .standard), stagingCleanupService: StagingCleanupService(), scratchCleanupService: ScratchFolderCleanupService(), accessPolicy: SandboxFileAccessPolicy.current, accessGrantService: FolderAccessGrantService.shared, standardFolderAccess: StandardFolderAccessService(), folderSelection: AuthorizedFolderSelectionCoordinator(accessPolicy: .current, grantService: FolderAccessGrantService.shared))
         controller.loadViewIfNeeded()
         let categories = controller.categoryControlForTesting
 
@@ -98,7 +104,7 @@ final class ControllerWiringUITests: XCTestCase {
     }
 
     func testSettingsImportantControlsHaveStableAccessibilityIdentifiers() throws {
-        let controller = SettingsViewController(settings: SettingsService.testing(defaults: .standard), stagingCleanupService: StagingCleanupService(), scratchCleanupService: ScratchFolderCleanupService(), accessPolicy: .current, accessGrantService: .shared, standardFolderAccess: StandardFolderAccessService())
+        let controller = SettingsViewController(settings: SettingsService.testing(defaults: .standard), stagingCleanupService: StagingCleanupService(), scratchCleanupService: ScratchFolderCleanupService(), accessPolicy: SandboxFileAccessPolicy.current, accessGrantService: FolderAccessGrantService.shared, standardFolderAccess: StandardFolderAccessService(), folderSelection: AuthorizedFolderSelectionCoordinator(accessPolicy: .current, grantService: FolderAccessGrantService.shared))
         controller.loadViewIfNeeded()
         XCTAssertEqual(controller.categoryControlForTesting.accessibilityIdentifier(), AccessibilityIdentifiers.Settings.categoryControl)
         XCTAssertEqual(controller.appLanguageSelectorForTesting.accessibilityIdentifier(), AccessibilityIdentifiers.Settings.languageSelector)
@@ -114,7 +120,7 @@ final class ControllerWiringUITests: XCTestCase {
 
     private func findView(in view: NSView, identifier: String) -> NSView? {
         if view.accessibilityIdentifier() == identifier { return view }
-        return view.subviews.lazy.compactMap { findView(in: $0, identifier: identifier) }.first
+        return view.subviews.lazy.compactMap { self.findView(in: $0, identifier: identifier) }.first
     }
 
     func testMainWindowUsesStableAutosaveNameAndCentersFirstLaunchFallback() {
@@ -147,8 +153,8 @@ final class ControllerWiringUITests: XCTestCase {
         // XCUI driver to assert focus after Tab / Command-1 / Command-2.
         let leftIndicator = app.element(AccessibilityIdentifiers.Pane.leftActiveIndicator)
         let rightIndicator = app.element(AccessibilityIdentifiers.Pane.rightActiveIndicator)
-        XCTAssertNotNil(leftIndicator.layer)
-        XCTAssertNotNil(rightIndicator.layer)
+        XCTAssertNotNil(leftIndicator?.layer)
+        XCTAssertNotNil(rightIndicator?.layer)
 
         app.activate(#selector(MainWindowViewController.menuSwitchPane(_:)))
         app.activate(#selector(MainWindowViewController.menuFocusLeftPane(_:)))
@@ -166,11 +172,11 @@ final class ControllerWiringUITests: XCTestCase {
         XCTAssertTrue(controller.uiHarnessHasExtractedPresentationAdapters)
     }
 
-    func testIndependentPaneNavigationAndSearchRouteThroughTheActivePane() throws {
+    func testIndependentPaneNavigationAndSearchRouteThroughTheActivePane() async throws {
         guard let controller = app.window.contentViewController as? MainWindowViewController else {
             return XCTFail("The production main window must host MainWindowViewController")
         }
-        let root = FileManager.default.temporaryDirectory
+        let root = app.fixtureRoot
             .appendingPathComponent("PulseFilesAppKitUITests", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let left = root.appendingPathComponent("Left", isDirectory: true)
@@ -183,6 +189,7 @@ final class ControllerWiringUITests: XCTestCase {
         controller.uiHarnessNavigate(.right, to: right)
         controller.uiHarnessSetSearchQuery("right-only")
 
+        try await waitUntil { controller.uiHarnessState.leftDirectory == left && controller.uiHarnessState.rightDirectory == right }
         let state = controller.uiHarnessState
         XCTAssertEqual(state.leftDirectory, left)
         XCTAssertEqual(state.rightDirectory, right)
@@ -193,14 +200,15 @@ final class ControllerWiringUITests: XCTestCase {
 
     func testDoubleClickActivationPreservesIndependentPaneStateAndOpensClickedFolder() async throws {
         let controller = try XCTUnwrap(app.window.contentViewController as? MainWindowViewController)
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = app.fixtureRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let left = root.appendingPathComponent("Left", isDirectory: true)
         let right = root.appendingPathComponent("Right", isDirectory: true)
         let leftFocus = left.appendingPathComponent("left-focus.txt")
         let rightFocus = right.appendingPathComponent("right-focus.txt")
         let folder = right.appendingPathComponent("right-folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: leftFocus.path, contents: Data())
+        try Data().write(to: leftFocus)
         FileManager.default.createFile(atPath: rightFocus.path, contents: Data())
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -229,7 +237,7 @@ final class ControllerWiringUITests: XCTestCase {
 
     func testPlainArrowsUseWindowPathAndMovePrimarySelectionInOnlyActivePane() async throws {
         let controller = try XCTUnwrap(app.window.contentViewController as? MainWindowViewController)
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = app.fixtureRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         for side in ["left", "right"] {
             let directory = root.appendingPathComponent(side, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -251,16 +259,16 @@ final class ControllerWiringUITests: XCTestCase {
             let otherFocus = controller.uiHarnessPane(paneID == .left ? .right : .left).viewModel.focusedURL
             app.activate(selector)
             app.window.makeFirstResponder(nil)
-            XCTAssertNil(app.window.firstResponder, "Pane arrows must not depend on the table remaining first responder")
+            XCTAssertFalse(app.window.firstResponder === pane.tableView, "Pane arrows must not depend on the table remaining first responder")
 
             try app.postKey(keyCode: 125)
             XCTAssertEqual(pane.viewModel.focusedURL, urls[1], "Down must advance exactly one row")
             XCTAssertTrue(app.window.firstResponder === pane.tableView, "Vertical navigation must restore the active table as first responder")
             XCTAssertEqual(pane.currentDirectory, directory)
             XCTAssertEqual(pane.selectedItems.map(\.url), [urls[1]])
-            XCTAssertTrue(pane.tableView.accessibilityFocused())
+            XCTAssertTrue(pane.tableView.isAccessibilityFocused())
             let focusedRow = pane.tableView.rowView(atRow: 2, makeIfNecessary: true)
-            XCTAssertTrue(focusedRow?.accessibilityFocused() == true)
+            XCTAssertTrue(focusedRow?.isAccessibilityFocused() == true)
             XCTAssertEqual(controller.uiHarnessPane(paneID == .left ? .right : .left).viewModel.focusedURL, otherFocus)
 
             try app.postKey(keyCode: 126)
@@ -271,7 +279,7 @@ final class ControllerWiringUITests: XCTestCase {
 
     func testHorizontalArrowsNavigateDirectoriesAndSafelyConsumeUnavailableNavigation() async throws {
         let controller = try XCTUnwrap(app.window.contentViewController as? MainWindowViewController)
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = app.fixtureRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let child = root.appendingPathComponent("a-folder", isDirectory: true)
         let file = root.appendingPathComponent("b-file.txt")
         try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
@@ -282,7 +290,7 @@ final class ControllerWiringUITests: XCTestCase {
                                    (.right, #selector(MainWindowViewController.menuFocusRightPane(_:)))] {
             let pane = controller.uiHarnessPane(paneID)
             controller.uiHarnessNavigate(paneID, to: root)
-            try await waitUntil { pane.viewModel.visibleItems.count == 2 }
+            try await waitUntil { pane.currentDirectory == root && pane.viewModel.visibleItems.count == 2 }
             app.activate(selector)
             pane.preparePendingSelection(child)
             try app.postKey(keyCode: 124)
@@ -299,18 +307,18 @@ final class ControllerWiringUITests: XCTestCase {
         }
 
         let left = controller.uiHarnessPane(.left)
-        controller.uiHarnessNavigate(.left, to: URL(fileURLWithPath: "/", isDirectory: true))
-        try await waitUntil { left.currentDirectory.path == "/" }
+        controller.uiHarnessNavigate(.left, to: app.fixtureRoot)
+        try await waitUntil { left.currentDirectory == self.app.fixtureRoot }
         app.activate(#selector(MainWindowViewController.menuFocusLeftPane(_:)))
         try app.postKey(keyCode: 123)
-        XCTAssertEqual(left.currentDirectory.path, "/", "Left at the filesystem root must be safe")
+        XCTAssertEqual(left.currentDirectory, app.fixtureRoot, "Left at the filesystem root must be safe")
         try app.postKey(keyCode: 124, modifiers: .command)
-        XCTAssertEqual(left.currentDirectory.path, "/", "Command-Right remains command routing, not pane descent")
+        XCTAssertEqual(left.currentDirectory, app.fixtureRoot, "Command-Right remains command routing, not pane descent")
     }
 
     func testReturnOnParentRowNavigatesToParentWithoutCommandFeedback() async throws {
         let controller = try XCTUnwrap(app.window.contentViewController as? MainWindowViewController)
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = app.fixtureRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let child = root.appendingPathComponent("child", isDirectory: true)
         try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -330,7 +338,7 @@ final class ControllerWiringUITests: XCTestCase {
     func testArrowEventsRemainEditingGesturesAndRepeatsMoveOnlyOncePerEvent() async throws {
         let controller = try XCTUnwrap(app.window.contentViewController as? MainWindowViewController)
         let pane = controller.uiHarnessPane(.right)
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = app.fixtureRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         for name in ["a.txt", "b.txt", "c.txt"] {
             FileManager.default.createFile(atPath: root.appendingPathComponent(name).path, contents: Data())
@@ -350,6 +358,9 @@ final class ControllerWiringUITests: XCTestCase {
         XCTAssertEqual(pane.currentDirectory, root)
         XCTAssertEqual(pane.viewModel.focusedURL, urls[0])
 
+        search.stringValue = ""
+        controller.uiHarnessSetSearchQuery("")
+        pane.selectItem(at: urls[0])
         pane.makeTableFirstResponder()
         XCTAssertTrue(pane.beginInlineRename())
         XCTAssertTrue(app.window.firstResponder is NSTextView)
@@ -371,7 +382,7 @@ final class ControllerWiringUITests: XCTestCase {
         guard let controller = app.window.contentViewController as? MainWindowViewController else {
             return XCTFail("The production main window must host MainWindowViewController")
         }
-        let root = FileManager.default.temporaryDirectory
+        let root = app.fixtureRoot
             .appendingPathComponent("PulseFilesAppKitUITests", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let emptyFolder = root.appendingPathComponent("Empty", isDirectory: true)
@@ -418,15 +429,15 @@ final class ControllerWiringUITests: XCTestCase {
     private func findView(in view: NSView?, identifier: String) -> NSView? {
         guard let view else { return nil }
         if view.accessibilityIdentifier() == identifier { return view }
-        return view.subviews.lazy.compactMap { findView(in: $0, identifier: identifier) }.first
+        return view.subviews.lazy.compactMap { self.findView(in: $0, identifier: identifier) }.first
     }
 
-    private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async throws {
+    private func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ condition: @escaping @MainActor () -> Bool) async throws {
         for _ in 0..<200 {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTFail("Timed out waiting for pane state")
+        _ = try XCTUnwrap(condition() ? true : nil, "Timed out waiting for pane state", file: file, line: line)
     }
 
     private func doubleClick(_ url: URL, in pane: FilePaneViewController) throws {
@@ -437,6 +448,10 @@ final class ControllerWiringUITests: XCTestCase {
             modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: app.window.windowNumber, context: nil, eventNumber: 1,
             clickCount: 2, pressure: 1))
+        let mouseUp = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point,
+            modifierFlags: [], timestamp: event.timestamp + 0.01, windowNumber: app.window.windowNumber,
+            context: nil, eventNumber: 2, clickCount: 2, pressure: 0))
+        NSApplication.shared.postEvent(mouseUp, atStart: true)
         pane.tableView.mouseDown(with: event)
     }
 

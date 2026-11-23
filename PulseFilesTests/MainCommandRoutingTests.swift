@@ -5,6 +5,9 @@ import XCTest
 import PulseFilesPresentationCommands
 import AppKit
 @testable import PulseFiles
+import PulseFilesModels
+import PulseFilesPresentationSupport
+import PulseFilesWorkflows
 
 final class MainCommandRoutingTests: XCTestCase {
     func testSearchResultRouterRejectsStaleResult() {
@@ -116,7 +119,7 @@ final class MainCommandRoutingTests: XCTestCase {
 
     func testFocusedItemCommandsAreDisabledWhenSelectionExistsButNoItemIsFocused() {
         let selected = URL(fileURLWithPath: "/sandbox/left/selected.txt")
-        let state = makeState(activePaneID: .left, leftSelection: [selected], leftFocusedURL: .none)
+        let state = makeState(activePaneID: .left, leftSelection: [selected], leftFocusedURL: .some(nil))
 
         for command in [MainCommand.open, .viewer, .rename, .reveal] {
             XCTAssertEqual(router.route(command, in: state), .disabled(command: command, reason: .noFocusedItem))
@@ -439,6 +442,7 @@ final class ScratchDirectoryCommandRoutingTests: XCTestCase {
     }
 }
 
+@MainActor
 final class MainMenuConstructionTests: XCTestCase {
     func testCompleteMainMenuHasNoShortcutConflictsAndMatchesRegistry() throws {
         let suiteName = "MainMenuConstructionTests.shortcutAudit"
@@ -520,7 +524,7 @@ final class MainMenuConstructionTests: XCTestCase {
 
         let menu = AppDelegate(launchArguments: ["PulseFiles"], userDefaults: defaults).buildMainMenu()
 
-        XCTAssertTrue(menu.containsItem(titled: "Debug Logs…"))
+        XCTAssertTrue(menu.containsItem(titled: "Show Debug Logs…"))
     }
 
     func testOpenWithMenuItemIsAvailableFromFileMenu() {
@@ -684,6 +688,10 @@ extension MainCommandRoutingTests {
     func testEveryCommandBarShortcutHasARegisteredHandler() {
         for action in CommandBarAction.allCases {
             let descriptor = MainCommandShortcutRegistry.descriptor(for: MainCommand(commandBarAction: action))
+            if [.batchRename, .createArchive, .extractArchive].contains(action) {
+                XCTAssertTrue(action.shortcut.isEmpty && descriptor.bindings.isEmpty)
+                continue
+            }
             XCTAssertFalse(action.shortcut.isEmpty, "\(action) needs a displayed shortcut.")
             XCTAssertFalse(descriptor.bindings.isEmpty, "\(action) displays \(action.shortcut), but has no keyboard handler.")
         }

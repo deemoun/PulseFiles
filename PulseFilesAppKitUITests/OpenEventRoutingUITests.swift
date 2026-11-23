@@ -4,10 +4,12 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+import PulseFilesPresentationSupport
+import PulseFilesServices
 
 @MainActor
 final class OpenEventRoutingUITests: XCTestCase {
-    func testOpenEventRoutesOnlyFirstAccessibleFolderToTheVisibleActivePane() throws {
+    func testOpenEventRoutesOnlyFirstAccessibleFolderToTheVisibleActivePane() async throws {
         let fixture = try OpenEventFixture(testCase: self)
         let firstFolder = try fixture.folder("First")
         let secondFolder = try fixture.folder("Second")
@@ -31,6 +33,10 @@ final class OpenEventRoutingUITests: XCTestCase {
 
         delegate.application(NSApplication.shared, open: [file, secondFolder, firstFolder])
 
+        let deadline = ContinuousClock.now + .seconds(3)
+        while (windowController?.contentViewController as? MainWindowViewController)?.uiHarnessState.leftDirectory != secondFolder, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         guard let controller = windowController?.contentViewController as? MainWindowViewController else {
             return XCTFail("Open events must create the production main window controller")
         }
@@ -40,7 +46,7 @@ final class OpenEventRoutingUITests: XCTestCase {
         XCTAssertNotEqual(controller.uiHarnessState.rightDirectory, firstFolder)
     }
 
-    func testDeniedFolderOpenLeavesVisiblePaneInItsCurrentDirectoryAndReopenRestoresWindow() throws {
+    func testDeniedFolderOpenLeavesVisiblePaneInItsCurrentDirectoryAndReopenRestoresWindow() async throws {
         let fixture = try OpenEventFixture(testCase: self)
         let acceptedFolder = try fixture.folder("Accepted")
         let deniedFolder = try fixture.createDeniedFolder()
@@ -62,6 +68,10 @@ final class OpenEventRoutingUITests: XCTestCase {
         defer { windowController?.close() }
 
         delegate.application(NSApplication.shared, open: [acceptedFolder])
+        let deadline = ContinuousClock.now + .seconds(3)
+        while (windowController?.contentViewController as? MainWindowViewController)?.uiHarnessState.leftDirectory != acceptedFolder, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         guard let controller = windowController?.contentViewController as? MainWindowViewController else {
             return XCTFail("Open events must create the production main window controller")
         }

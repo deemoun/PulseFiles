@@ -34,7 +34,7 @@ package final class FileOperationContext: @unchecked Sendable {
 
     package var needsVerification: Bool {
         lock.lock(); defer { lock.unlock() }
-        return storedIsAbandoned
+        return storedIsAbandoned && storedCurrentItem != nil
     }
 
     package var currentItem: URL? { lock.lock(); defer { lock.unlock() }; return storedCurrentItem }
@@ -190,8 +190,7 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
         progressHandler: FileOperationProgressHandler? = nil
     ) async throws -> FileOperationResult {
         try await executeCancellableOperation(progressHandler: progressHandler) { context, progress in
-            context.beginBlockingCall(for: request.sources.first ?? request.destinationDirectory)
-            return try await self.copyOnWorker(request, conflictHandler: conflictHandler, progressHandler: progress)
+            return try await self.copyOnWorker(request, context: context, conflictHandler: conflictHandler, progressHandler: progress)
         }
     }
 
@@ -200,6 +199,7 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
     /// the only cross-executor work is the async conflict/progress callbacks.
     private func copyOnWorker(
         _ request: FileOperationRequest,
+        context: FileOperationContext,
         conflictHandler: @escaping FileConflictHandler,
         progressHandler: FileOperationProgressHandler?
     ) async throws -> FileOperationResult {
@@ -220,7 +220,7 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
             return FileOperationResult(completedItems: [], skippedItems: plans.filter { $0.conflictResolution == .skip }.map(\.source), failedItems: [], wasCancelled: true)
         }
         return await accessPolicy.withAccess(to: request.sources + [request.destinationDirectory]) {
-            let result = await transferExecutor.performTransfer(plans, kind: .copy, progressHandler: progressHandler)
+            let result = await transferExecutor.performTransfer(plans, kind: .copy, context: context, progressHandler: progressHandler)
             logCompletion(operation: "copy", result: result)
             return result
         }
@@ -232,8 +232,7 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
         progressHandler: FileOperationProgressHandler? = nil
     ) async throws -> FileOperationResult {
         try await executeCancellableOperation(progressHandler: progressHandler) { context, progress in
-            context.beginBlockingCall(for: request.sources.first ?? request.destinationDirectory)
-            return try await self.moveOnWorker(request, conflictHandler: conflictHandler, progressHandler: progress)
+            return try await self.moveOnWorker(request, context: context, conflictHandler: conflictHandler, progressHandler: progress)
         }
     }
 
@@ -259,8 +258,8 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
             return try await withTaskCancellationHandler {
                 try await worker.value
             } onCancel: {
-                context.abandon()
                 worker.cancel()
+                context.abandon()
             }
         } catch is CancellationError {
             return context.needsVerification
@@ -271,6 +270,7 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
 
     private func moveOnWorker(
         _ request: FileOperationRequest,
+        context: FileOperationContext,
         conflictHandler: @escaping FileConflictHandler,
         progressHandler: FileOperationProgressHandler?
     ) async throws -> FileOperationResult {
@@ -290,7 +290,7 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
             return FileOperationResult(completedItems: [], skippedItems: plans.filter { $0.conflictResolution == .skip }.map(\.source), failedItems: [], wasCancelled: true)
         }
         return await accessPolicy.withAccess(to: request.sources + [request.destinationDirectory]) {
-            let result = await transferExecutor.performTransfer(plans, kind: .move, progressHandler: progressHandler)
+            let result = await transferExecutor.performTransfer(plans, kind: .move, context: context, progressHandler: progressHandler)
             logCompletion(operation: "move", result: result)
             return result
         }
@@ -423,6 +423,7 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
             DiagnosticLogger.log(.info, category: "FileOperation", "Create \(operationName) operation starting: destination=\(DiagnosticLogger.sanitizedPath(destination))")
             try Task.checkCancellation()
             context.beginBlockingCall(for: destination)
+            try Task.checkCancellation()
             do {
                 try accessPolicy.withAccess(to: [directory]) {
                     try descriptorOperator.create(destination, isDirectory: isDirectory)
@@ -440,8 +441,8 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
             return try await withTaskCancellationHandler {
                 try await worker.value
             } onCancel: {
-                context.abandon()
                 worker.cancel()
+                context.abandon()
             }
         } catch is CancellationError {
             return FileOperationResult(completedItems: [], skippedItems: [], failedItems: [], wasCancelled: true)

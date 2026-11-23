@@ -4,6 +4,11 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+import PulseFilesCapabilities
+import PulseFilesModels
+import PulseFilesPresentationSupport
+@testable import PulseFilesServices
+import PulseFilesUtilities
 
 final class SettingsServiceTests: XCTestCase {
     func testPanePresentationSettingsAreTypedAndFallBackToDefault() throws {

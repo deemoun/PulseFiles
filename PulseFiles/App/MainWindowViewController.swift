@@ -222,10 +222,8 @@ final class MainWindowViewController: NSViewController, WorkflowWindowProviding,
     private lazy var paneArrangementCoordinator = PaneArrangementCoordinator(
         inputs: .init(
             root: rootSplitView,
-            content: contentSplitView,
             panes: paneSplitView,
-            paneView: { [weak self] paneID in self?.pane(for: paneID).view ?? NSView() },
-            sidebarInstalled: { [weak self] in self?.isSidebarInstalled == true }
+            paneView: { [weak self] paneID in self?.pane(for: paneID).view ?? NSView() }
         ),
         persistSidebarWidth: { [weak self] in self?.persistSidebarWidthFromSplitPosition() }
     )
@@ -425,6 +423,7 @@ final class MainWindowViewController: NSViewController, WorkflowWindowProviding,
         rootSplitView.addArrangedSubview(mainStack)
         addChild(sidebar)
         mainStack.widthAnchor.constraint(greaterThanOrEqualToConstant: SidebarMetrics.contentMinWidth).isActive = true
+        sidebar.view.translatesAutoresizingMaskIntoConstraints = false
         sidebarMinWidthConstraint = sidebar.view.widthAnchor.constraint(greaterThanOrEqualToConstant: SidebarMetrics.minWidth)
         sidebarMaxWidthConstraint = sidebar.view.widthAnchor.constraint(lessThanOrEqualToConstant: SidebarMetrics.maxWidth)
         if settings.isSidebarVisible {
@@ -448,13 +447,17 @@ final class MainWindowViewController: NSViewController, WorkflowWindowProviding,
             commandBar.heightAnchor.constraint(equalToConstant: 50)
         ])
 
+        paneSplitView.translatesAutoresizingMaskIntoConstraints = false
         paneSplitView.isVertical = true
         paneSplitView.dividerStyle = .thin
         paneArrangementCoordinator.installAsDelegate()
         addChild(leftPane)
         addChild(rightPane)
+        leftPane.view.translatesAutoresizingMaskIntoConstraints = false
         leftPane.view.widthAnchor.constraint(greaterThanOrEqualToConstant: 260).isActive = true
+        rightPane.view.translatesAutoresizingMaskIntoConstraints = false
         rightPane.view.widthAnchor.constraint(greaterThanOrEqualToConstant: 260).isActive = true
+        paneSplitView.heightAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
         contentSplitView.addArrangedSubview(paneSplitView)
         setSinglePaneMode(settings.defaultSinglePaneMode, focusPane: activePaneID)
 
@@ -1222,6 +1225,11 @@ extension MainWindowViewController {
         item.paletteLabel = "Sidebar".localized
         item.toolTip = label
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        if let button = item.view as? NSButton {
+            button.image = item.image
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+        }
     }
 
     private func promptForNewFolder() {

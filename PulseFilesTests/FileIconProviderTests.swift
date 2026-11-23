@@ -4,6 +4,8 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
+import PulseFilesPresentationSupport
 
 @MainActor
 final class FileIconProviderTests: XCTestCase {

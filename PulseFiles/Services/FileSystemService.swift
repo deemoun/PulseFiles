@@ -21,6 +21,7 @@ package final class FileSystemService: FileSystemServicing {
     package func contentsOfDirectory(at url: URL, includingHidden: Bool, sort: FileSortDescriptor) async throws -> DirectoryContentsResult {
         // FilePaneViewModel owns the validated operation scope so snapshot
         // metadata and enumeration do not start nested bookmark scopes.
+        try accessPolicy.validateAccess(to: url)
         return try await self.scheduler.submit(priority: .visiblePane) {
                 let keys: Set<URLResourceKey> = [
                 .nameKey,
@@ -50,7 +51,7 @@ package final class FileSystemService: FileSystemServicing {
             for child in urls {
                 try Task.checkCancellation()
                 do {
-                    items.append(try self.fileItem(for: child))
+                    items.append(try self.fileItem(for: child, in: url))
                 } catch {
                     itemReadFailures.append(DirectoryItemReadFailure(url: child, error: error))
                 }
@@ -64,6 +65,7 @@ package final class FileSystemService: FileSystemServicing {
     }
 
     package func directorySnapshotMetadata(at url: URL) async throws -> DirectorySnapshotMetadata {
+        try accessPolicy.validateAccess(to: url)
         return try await self.scheduler.submit(priority: .visiblePane) {
                 let values = try url.resourceValues(forKeys: [.fileResourceIdentifierKey, .contentModificationDateKey])
                 let identifier = values.fileResourceIdentifier.map { String(describing: $0) }
@@ -74,7 +76,7 @@ package final class FileSystemService: FileSystemServicing {
         }
     }
 
-    private func fileItem(for url: URL) throws -> FileItem {
+    private func fileItem(for url: URL, in directory: URL) throws -> FileItem {
         let values = try url.resourceValues(forKeys: [
             .nameKey,
             .localizedNameKey,
@@ -119,7 +121,7 @@ package final class FileSystemService: FileSystemServicing {
         )
         let size = measuredSize(for: url, isDirectory: isDirectory, isSymbolicLink: isLink)
         return FileItem(
-            url: url,
+            url: directory.appendingPathComponent(url.lastPathComponent, isDirectory: isDirectory),
             filename: filename,
             displayName: values.localizedName ?? filename,
             fileExtension: url.pathExtension,

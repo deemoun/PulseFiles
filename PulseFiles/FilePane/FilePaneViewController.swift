@@ -939,7 +939,9 @@ package final class FilePaneViewController: NSViewController {
     }
 
     @objc private func openDoubleClickedItem() {
-        openFocusedItem()
+        let row = tableView.clickedRow
+        guard row >= 0 else { return }
+        fileTableView(tableView, didOpenRow: row)
     }
 }
 
@@ -956,6 +958,11 @@ extension PanePresentationMode {
 extension FilePaneViewController: FileTableViewActionDelegate {
     package func fileTableViewDidActivate(_ tableView: FileTableView) {
         navigationDelegate?.filePane(self, didEmit: .activate)
+    }
+
+    package func fileTableView(_ tableView: FileTableView, didOpenRow row: Int) {
+        fileTableView(tableView, didFocusRow: row)
+        openFocusedItem()
     }
 
     package func fileTableView(_ tableView: FileTableView, didFocusRow row: Int) {

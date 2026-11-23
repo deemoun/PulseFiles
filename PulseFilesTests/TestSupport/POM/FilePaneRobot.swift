@@ -4,6 +4,9 @@
 import Foundation
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
+import PulseFilesPane
+import PulseFilesPresentationSupport
 
 @MainActor
 /// Logic-backed file-pane robot for the SwiftPM unit test target.

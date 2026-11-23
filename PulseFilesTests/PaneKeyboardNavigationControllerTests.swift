@@ -4,6 +4,7 @@
 import XCTest
 import PulseFilesPresentationCommands
 @testable import PulseFiles
+import PulseFilesWorkflows
 @testable import PulseFilesPane
 
 final class PaneKeyboardNavigationControllerTests: XCTestCase {

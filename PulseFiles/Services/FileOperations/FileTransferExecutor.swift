@@ -24,8 +24,16 @@ package final class FileTransferExecutor {
         private static let minimumUpdateInterval: TimeInterval = 1.0 / 15.0
         let totalItemCount: Int?; var completedItemCount: Int; let totalByteCount: Int64?; var completedByteCount: Int64
         private var lastProgressUpdate = Date.distantPast
+        private var hasPublishedBytes = false
         init(totalItemCount: Int?, completedItemCount: Int, totalByteCount: Int64?, completedByteCount: Int64) { self.totalItemCount=totalItemCount; self.completedItemCount=completedItemCount; self.totalByteCount=totalByteCount; self.completedByteCount=completedByteCount }
-        func shouldPublishProgress(force: Bool) -> Bool { let now=Date(); guard force || now.timeIntervalSince(lastProgressUpdate) >= Self.minimumUpdateInterval else { return false }; lastProgressUpdate=now; return true }
+        func shouldPublishProgress(force: Bool) -> Bool {
+            let now = Date()
+            let firstBytes = completedByteCount > 0 && !hasPublishedBytes
+            guard force || firstBytes || now.timeIntervalSince(lastProgressUpdate) >= Self.minimumUpdateInterval else { return false }
+            lastProgressUpdate = now
+            hasPublishedBytes = hasPublishedBytes || firstBytes
+            return true
+        }
     }
     package let fileManager: FileOperationFileManaging
     package let streamingCopier: FileOperationStreamingCopying
@@ -45,6 +53,7 @@ package final class FileTransferExecutor {
     package func performTransfer(
         _ plans: [FileTransferPlanner.TransferPlan],
         kind: TransferKind,
+        context: FileOperationContext,
         progressHandler: FileOperationProgressHandler?
     ) async -> FileOperationResult {
         var completedItems: [URL] = []
@@ -123,6 +132,8 @@ package final class FileTransferExecutor {
                 break
             }
             do {
+                context.beginBlockingCall(for: plan.source)
+                try Task.checkCancellation()
                 switch kind {
                 case .copy:
                     let warnings = try await safelyCopy(
@@ -608,7 +619,8 @@ package final class FileTransferExecutor {
         )
         // Both authorization modes validate the allocated URLs in relation to
         // the already-authorized destination before any content is written.
-        try accessPolicy.validateManagedStagingArea(directory, appropriateFor: destination)
+        // Foundation has already allocated the directory. Check permissions inside it
+        // before creating each child, including the private ownership marker.
         try accessPolicy.validateManagedStagingArea(staging.stagedItem, appropriateFor: destination)
         try accessPolicy.validateManagedStagingArea(staging.backupItem, appropriateFor: destination)
         try accessPolicy.validateManagedStagingArea(marker, appropriateFor: destination)
@@ -655,7 +667,7 @@ package final class FileTransferExecutor {
         let parent = try OpenDirectoryCapability(directory: url.deletingLastPathComponent())
         defer { parent.close() }
         do {
-            try parent.removeItem(named: url.lastPathComponent)
+            try parent.removeItem(named: url.lastPathComponent, recursively: true)
         } catch let error as POSIXError where error.code == .ENOENT {
             return
         }

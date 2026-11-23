@@ -297,7 +297,13 @@ package struct OpenDirectoryCapability {
     package let directoryURL: URL
 
     package init(directory url: URL) throws {
-        let components = url.standardizedFileURL.pathComponents
+        var components = url.standardizedFileURL.pathComponents
+        // macOS exposes these directories through root-owned aliases on its system volume.
+        // Walk their physical paths so every subsequent open still rejects symbolic links.
+        if components.count > 1, ["var", "tmp", "etc"].contains(components[1]),
+           (try? FileManager.default.destinationOfSymbolicLink(atPath: "/" + components[1])) == "private/" + components[1] {
+            components.insert("private", at: 1)
+        }
         var descriptor = Darwin.open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         do {
@@ -305,7 +311,7 @@ package struct OpenDirectoryCapability {
                 guard component != ".", component != "..", !component.contains("/") else {
                     throw CocoaError(.fileReadInvalidFileName)
                 }
-                let next = component.withCString { Darwin.openat(descriptor, $0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
+                let next = component.withCString { Darwin.openat(descriptor, $0, O_SEARCH | O_NOFOLLOW | O_CLOEXEC) }
                 guard next >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
                 Darwin.close(descriptor)
                 descriptor = next
@@ -331,13 +337,13 @@ package struct OpenDirectoryCapability {
         }
     }
 
-    package func itemIdentity(named name: String) throws -> Identity {
+    package func itemIdentity(named name: String, allowSymbolicLink: Bool = false) throws -> Identity {
         try Self.validateName(name)
         var status = stat()
         guard name.withCString({ Darwin.fstatat(fileDescriptor, $0, &status, AT_SYMLINK_NOFOLLOW) }) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .ENOENT)
         }
-        guard (status.st_mode & S_IFMT) != S_IFLNK else { throw POSIXError(.ELOOP) }
+        guard allowSymbolicLink || (status.st_mode & S_IFMT) != S_IFLNK else { throw POSIXError(.ELOOP) }
         return Identity(device: status.st_dev, inode: status.st_ino)
     }
 
@@ -374,23 +380,31 @@ package struct OpenDirectoryCapability {
         return descriptor
     }
 
-    package func renameItem(named name: String, to destination: OpenDirectoryCapability, named destinationName: String) throws {
-        try requireItem(named: name)
+    package func renameItem(named name: String, to destination: OpenDirectoryCapability, named destinationName: String, expectedIdentity: Identity? = nil) throws {
+        try revalidate()
+        let current = try itemIdentity(named: name, allowSymbolicLink: true)
+        guard expectedIdentity == nil || expectedIdentity == current else { throw POSIXError(.ESTALE) }
         try destination.revalidate(); try Self.validateName(destinationName)
         guard name.withCString({ source in destinationName.withCString { Darwin.renameatx_np(fileDescriptor, source, destination.fileDescriptor, $0, UInt32(RENAME_EXCL)) } }) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
     }
 
-    package func removeItem(named name: String) throws {
+    package func removeItem(named name: String, recursively: Bool = false) throws {
         // `fstatat(..., AT_SYMLINK_NOFOLLOW)` deliberately inspects the link
         // object. A staged copy may itself be a symlink, which must be
         // removable without resolving its target.
         try revalidate(); try Self.validateName(name)
         var status = stat()
         guard name.withCString({ Darwin.fstatat(fileDescriptor, $0, &status, AT_SYMLINK_NOFOLLOW) }) == 0 else { throw POSIXError(.ENOENT) }
-        let flags: Int32 = (status.st_mode & S_IFMT) == S_IFDIR ? AT_REMOVEDIR : 0
-        guard name.withCString({ Darwin.unlinkat(fileDescriptor, $0, flags) }) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let isDirectory = (status.st_mode & S_IFMT) == S_IFDIR
+        if recursively && isDirectory {
+            guard name.withCString({ removefileat(fileDescriptor, $0, nil, removefile_flags_t(REMOVEFILE_RECURSIVE)) }) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            return
+        }
+        guard name.withCString({ Darwin.unlinkat(fileDescriptor, $0, isDirectory ? AT_REMOVEDIR : 0) }) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 }
 #endif

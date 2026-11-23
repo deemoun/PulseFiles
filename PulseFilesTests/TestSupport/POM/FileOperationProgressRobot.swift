@@ -4,6 +4,8 @@
 import Foundation
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
+import PulseFilesPresentationSupport
 
 @MainActor
 /// Logic-backed representation of the non-blocking operation progress dialog.

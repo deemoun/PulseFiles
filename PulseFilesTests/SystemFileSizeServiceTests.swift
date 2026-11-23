@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesServices
 
 final class SystemFileSizeServiceTests: XCTestCase {
     private let service = SystemFileSizeService()

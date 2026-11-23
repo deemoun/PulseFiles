@@ -96,6 +96,7 @@ package final class ReadOnlyViewerService {
         if bytes.starts(with: [0xFE, 0xFF]) { return .utf16BigEndian }
         if bytes.isEmpty { return .utf8 }
         if bytes.contains(0) {
+            guard data.count.isMultiple(of: 2) else { return nil }
             let evenZeroes = stride(from: 0, to: bytes.count, by: 2).filter { bytes[$0] == 0 }.count
             let oddZeroes = stride(from: 1, to: bytes.count, by: 2).filter { bytes[$0] == 0 }.count
             if oddZeroes > bytes.count / 4 { return .utf16LittleEndian }
@@ -111,7 +112,7 @@ package final class ReadOnlyViewerService {
     private static func decodedString(_ data: Data, encoding: String.Encoding) -> String? {
         var payload = data
         if encoding == .utf8, payload.starts(with: [0xEF, 0xBB, 0xBF]) { payload.removeFirst(3) }
-        if (encoding == .utf16LittleEndian || encoding == .utf16BigEndian), payload.count >= 2 { payload.removeFirst(2) }
+        if (encoding == .utf16LittleEndian && payload.starts(with: [0xff, 0xfe])) || (encoding == .utf16BigEndian && payload.starts(with: [0xfe, 0xff])) { payload.removeFirst(2) }
         if (encoding == .utf32LittleEndian || encoding == .utf32BigEndian), payload.count >= 4 { payload.removeFirst(4) }
         return String(data: payload, encoding: encoding)
     }

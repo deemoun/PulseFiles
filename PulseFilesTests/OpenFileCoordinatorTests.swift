@@ -3,6 +3,9 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesCapabilities
+import PulseFilesModels
+import PulseFilesServices
 
 final class OpenFileCoordinatorTests: XCTestCase {
     func testAllowedApplicationIsValidatedAndHandedOff() async throws {

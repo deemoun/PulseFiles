@@ -4,6 +4,7 @@
 import Foundation
 import XCTest
 @testable import PulseFiles
+import PulseFilesServices
 
 final class SandboxFixture {
     let temporaryDirectory: TemporaryDirectoryFixture
@@ -23,8 +24,8 @@ final class SandboxFixture {
     }
 
     @discardableResult
-    func allowedFile(_ relativePath: String = "Allowed/File.txt", contents: String = "allowed") throws -> URL {
-        try temporaryDirectory.file("AllowedSandbox/\(relativePath)", contents: contents)
+    func allowedFile(_ relativePath: String = "File.txt", contents: String = "allowed") throws -> URL {
+        try temporaryDirectory.file("AllowedSandbox/Allowed/\(relativePath)", contents: contents)
     }
 
     @discardableResult

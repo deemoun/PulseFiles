@@ -5,6 +5,8 @@ import AppKit
 import Foundation
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
+import PulseFilesPresentationSupport
 
 @MainActor
 final class AppSmokeFlowTests: XCTestCase {
@@ -23,10 +25,10 @@ final class AppSmokeFlowTests: XCTestCase {
         ], for: rightDirectory)
 
         let launchedApp = await app.launch()
+        launchedApp.leftPane.expectAccessibilityIdentifiers()
         launchedApp
             .expectLaunched()
             .expectPanesVisible()
-            .expectAccessibilityIdentifiers()
             .expectActivePane(.left)
             .switchPane()
             .expectActivePane(.right)
@@ -59,7 +61,7 @@ final class AppSmokeFlowTests: XCTestCase {
             .expectLocalizedTooltips()
             .expectDestructiveTreatment()
             .typeKnownCommand(.view)
-            .expectExecuted([.open])
+            .expectExecuted([.viewer])
 
         app.terminal
             .expectEnabled(false)

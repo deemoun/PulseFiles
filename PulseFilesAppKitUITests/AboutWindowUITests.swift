@@ -32,6 +32,6 @@ final class AboutWindowUITests: XCTestCase {
     private func view(_ identifier: String, in root: NSView?) -> NSView? {
         guard let root else { return nil }
         if root.accessibilityIdentifier() == identifier { return root }
-        return root.subviews.lazy.compactMap { view(identifier, in: $0) }.first
+        return root.subviews.lazy.compactMap { self.view(identifier, in: $0) }.first
     }
 }

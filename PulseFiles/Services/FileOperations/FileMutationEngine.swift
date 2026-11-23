@@ -96,7 +96,7 @@ package final class FileMutationEngine {
                                                destinationIdentity: destinationIdentity, state: .active))
             return .init(operationID: operationID, directory: directory, marker: marker)
         } catch {
-            try? descriptorOperator.remove(directory)
+            try? descriptorOperator.remove(directory, recursively: true)
             throw error
         }
     }
@@ -160,7 +160,7 @@ package final class FileMutationEngine {
         do { try stagingRegistry.setState(.completed, operationID: staging.operationID) }
         catch { return [.init(url: staging.directory, message: error.localizedDescription)] }
         do {
-            try descriptorOperator.remove(staging.directory)
+            try descriptorOperator.remove(staging.directory, recursively: true)
             try stagingRegistry.remove(operationID: staging.operationID)
             return []
         } catch {

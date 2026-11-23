@@ -90,7 +90,7 @@ package final class BatchRenameService {
                     let temporary = owned.directory.appendingPathComponent(UUID().uuidString)
                     try self.mutations.rename(item.sourceURL, to: temporary)
                     staged.append((item, temporary, identity))
-                    await progressHandler?(.init(currentItemName: item.sourceURL.lastPathComponent, completedCount: index, totalCount: changing.count * 2))
+                    await progressHandler?(.init(currentItemName: item.sourceURL.lastPathComponent, completedCount: index + 1, totalCount: changing.count * 2))
                 }
                 for (index, entry) in staged.enumerated() {
                     try Task.checkCancellation()

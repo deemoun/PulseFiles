@@ -68,10 +68,11 @@ package final class DescendantSearchService {
                         (root, recursive) = (url, includeDescendants)
                     }
                     let enumerator = fileManager.enumerator(at: root, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { url, _ in inaccessible.insert(url); return true })
-                    while let url = enumerator?.nextObject() as? URL {
+                    while let child = enumerator?.nextObject() as? URL {
+                        let url = child.standardizedFileURL
                         if Task.isCancelled { cancelled = true; break searchLoop }
                         if Date().timeIntervalSince(started) >= limits.timeout { timedOut = true; break searchLoop }
-                        let depth = url.pathComponents.count - root.pathComponents.count
+                        let depth = enumerator?.level ?? 1
                         if !recursive && depth > 1 { enumerator?.skipDescendants(); continue }
                         if depth > limits.maximumDepth { depthLimit = true; enumerator?.skipDescendants(); continue }
                         do { try accessPolicy.validateAccess(to: url) } catch { inaccessible.insert(url); enumerator?.skipDescendants(); continue }

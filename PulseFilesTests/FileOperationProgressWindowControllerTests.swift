@@ -3,7 +3,9 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
 
+@MainActor
 final class FileOperationProgressWindowControllerTests: XCTestCase {
     func testDeterminatePresentationFormatsCountsAndBytes() {
         let presentation = FileOperationProgressPresentation.make(

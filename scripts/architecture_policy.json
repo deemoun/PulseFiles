@@ -131,6 +131,7 @@
     "PulseFilesServicesTests": {
       "path": "PulseFilesServicesTests",
       "dependencies": [
+        "PulseFilesCapabilities",
         "PulseFilesServices",
         "PulseFilesModels",
         "PulseFilesUtilities"
@@ -165,7 +166,10 @@
         "PulseFilesWorkflows",
         "PulseFilesServices",
         "PulseFilesModels",
-        "PulseFilesUtilities"
+        "PulseFilesUtilities",
+        "PulseFilesAppCoordination",
+        "PulseFilesCapabilities",
+        "PulseFilesTerminal"
       ]
     }
   },

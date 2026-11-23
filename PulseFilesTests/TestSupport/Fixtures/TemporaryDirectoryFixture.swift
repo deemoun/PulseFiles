@@ -15,7 +15,7 @@ final class TemporaryDirectoryFixture {
         testCase: XCTestCase? = nil
     ) throws {
         self.fileManager = fileManager
-        root = fileManager.temporaryDirectory
+        root = fileManager.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(name, isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)

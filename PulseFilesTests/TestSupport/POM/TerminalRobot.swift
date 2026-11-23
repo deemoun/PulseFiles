@@ -4,6 +4,7 @@
 import Foundation
 import XCTest
 @testable import PulseFiles
+import PulseFilesPresentationSupport
 
 /// Logic-backed terminal robot for the SwiftPM unit test target.
 ///

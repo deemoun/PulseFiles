@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
 @testable import PulseFilesPane
 
 final class PaneFocusNavigationTests: XCTestCase {

@@ -4,8 +4,12 @@
 import Foundation
 import XCTest
 @testable import PulseFiles
+@testable import PulseFilesCapabilities
+@testable import PulseFilesPresentationSupport
+@testable import PulseFilesServices
+@testable import PulseFilesSettings
 
-private struct FakeFolderAccessBookmarkResolver: FolderAccessBookmarkResolving {
+struct FakeFolderAccessBookmarkResolver: FolderAccessBookmarkResolving {
     var stalePaths: Set<String> = []
 
     func makeBookmarkData(for url: URL) throws -> Data {
@@ -32,7 +36,7 @@ final class FolderAccessGrantServiceTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
-        temporaryDirectory.cleanup()
+        try temporaryDirectory.cleanup()
         fixture.cleanup()
         temporaryDirectory = nil
         fixture = nil
@@ -128,7 +132,7 @@ final class FolderAccessGrantServiceTests: XCTestCase {
     func testGrantStatusReportsStaleWhenMatchingBookmarkCannotResolve() throws {
         let folder = try temporaryDirectory.folder("Unresolvable")
         let service = FolderAccessGrantService(defaults: fixture.defaults, resolver: FakeFolderAccessBookmarkResolver())
-        service.grants = [FolderAccessGrant(url: folder, bookmarkData: Data("invalid".utf8))]
+        service.grants = [FolderAccessGrant(url: folder, bookmarkData: Data(folder.path.utf8))]
         let reloaded = FolderAccessGrantService(defaults: fixture.defaults, resolver: FailingFolderAccessBookmarkResolver())
 
         XCTAssertEqual(reloaded.grantStatus(containing: folder, canRead: { _ in true }), .staleOrUnavailable)
@@ -188,9 +192,9 @@ final class FolderAccessGrantServiceTests: XCTestCase {
 
     func testRefreshResolvedGrantsUpdatesStaleGrantState() throws {
         let grantedFolder = try temporaryDirectory.folder("RefreshStale")
-        let staleResolver = FakeFolderAccessBookmarkResolver(stalePaths: [grantedFolder.path])
+        let staleResolver = AlwaysStaleFolderAccessBookmarkResolver()
         let service = FolderAccessGrantService(defaults: fixture.defaults, resolver: staleResolver)
-        service.grants = [FolderAccessGrant(url: grantedFolder, bookmarkData: Data(grantedFolder.path.utf8))]
+        fixture.defaults.set(try JSONEncoder().encode([FolderAccessGrant(url: grantedFolder, bookmarkData: Data(grantedFolder.path.utf8))]), forKey: FolderAccessGrantService.defaultsKey)
 
         XCTAssertTrue(service.staleGrantURLs.isEmpty)
         service.refreshResolvedGrants()

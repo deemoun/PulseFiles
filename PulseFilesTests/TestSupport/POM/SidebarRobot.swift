@@ -4,6 +4,9 @@
 import Foundation
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
+import PulseFilesPresentationSupport
+import PulseFilesServices
 
 /// Logic-backed sidebar robot for the SwiftPM unit test target.
 ///

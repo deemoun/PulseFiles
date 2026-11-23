@@ -4,6 +4,9 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+import PulseFilesPresentationSupport
+import PulseFilesServices
+import PulseFilesWorkflows
 
 @MainActor
 final class MainCommandValidationUITests: XCTestCase {
@@ -35,7 +38,7 @@ final class MainCommandValidationUITests: XCTestCase {
         controller.loadViewIfNeeded()
         let menu = AppDelegate(launchArguments: ["PulseFiles"]).buildMainMenu()
 
-        for command in [MainCommand.closeTab, .open, .rename, .quickLook] {
+        for command in [MainCommand.closeTab, .viewer, .rename, .openWith] {
             let item = try XCTUnwrap(menu.flattenedItems.first {
                 $0.identifier?.rawValue == AccessibilityIdentifiers.Command.menuItem(command)
             })

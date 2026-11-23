@@ -3,6 +3,11 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesCapabilities
+import PulseFilesModels
+import PulseFilesServices
+import PulseFilesUtilities
+import PulseFilesWorkflows
 @testable import PulseFilesAppCoordination
 import PulseFilesPresentationSupport
 
@@ -241,8 +246,9 @@ final class MainWindowCoordinatorTests: XCTestCase {
         XCTAssertNotNil(coordinator.result(result, operationName: "Copy"))
     }
 
-    func testTransferWorkflowRejectsDestinationInsideSource() {
-        let source = URL(fileURLWithPath: "/tmp/source", isDirectory: true)
+    @MainActor
+    func testTransferWorkflowRejectsDestinationInsideSource() throws {
+        let source = try TemporaryDirectoryFixture(testCase: self).folder("source")
         XCTAssertThrowsError(try FileTransferWorkflowCoordinator.validatedRequest(
             sources: [source], destination: source.appendingPathComponent("child", isDirectory: true)
         ))
@@ -275,15 +281,19 @@ final class MainWindowCoordinatorTests: XCTestCase {
     func testKeepBothProbeReturnsFirstMissingCandidateAndStopsWhenProbeIsInconclusive() async {
         let destination = URL(fileURLWithPath: "/tmp/report.txt")
         let available = FileSystemProbeDecisionCoordinator(probe: SequenceFileSystemProbe(existence: [.value(true), .value(false)]))
-        XCTAssertEqual(await available.keepBothDestination(for: destination)?.lastPathComponent, "report copy 2.txt")
+        let candidate = await available.keepBothDestination(for: destination)
+        XCTAssertEqual(candidate?.lastPathComponent, "report copy 2.txt")
 
         let unavailable = FileSystemProbeDecisionCoordinator(probe: SequenceFileSystemProbe(existence: [.unavailable]))
-        XCTAssertNil(await unavailable.keepBothDestination(for: destination))
+        let unavailableCandidate = await unavailable.keepBothDestination(for: destination)
+        XCTAssertNil(unavailableCandidate)
 
         let timedOut = FileSystemProbeDecisionCoordinator(probe: SequenceFileSystemProbe(existence: [.timedOut]))
-        XCTAssertNil(await timedOut.keepBothDestination(for: destination))
+        let timedOutCandidate = await timedOut.keepBothDestination(for: destination)
+        XCTAssertNil(timedOutCandidate)
     }
 
+    @MainActor
     func testTransferWorkflowBuildsTypedRequest() throws {
         let sources = [URL(fileURLWithPath: "/tmp/source/file")]
         let destination = URL(fileURLWithPath: "/tmp/destination", isDirectory: true)

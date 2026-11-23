@@ -3,6 +3,9 @@
 
 import XCTest
 @testable import PulseFiles
+@testable import PulseFilesCapabilities
+@testable import PulseFilesPresentationSupport
+@testable import PulseFilesServices
 
 final class FileSystemProbeServiceTests: XCTestCase {
     func testDeadlineReturnsTimedOutWithoutWaitingForSlowFilesystem() async {
@@ -144,11 +147,12 @@ final class FileSystemOperationSchedulerTests: XCTestCase {
         }
         while started.value == 0 { await Task.yield() }
         let queued = Task {
-            try await scheduler.submit(priority: .probe) {
+            try await scheduler.submit(priority: .visiblePane) {
                 started.increment()
                 return true
             }
         }
+        while await scheduler.statistics().queued == 0 { await Task.yield() }
         queued.cancel()
         _ = await queued.result
         _ = await blocker.result

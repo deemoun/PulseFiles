@@ -3,6 +3,8 @@
 
 import XCTest
 @testable import PulseFiles
+@testable import PulseFilesModels
+import PulseFilesServices
 
 final class ArchiveAndBatchRenameTests: XCTestCase {
     func testLargeEntryStreamsThroughConfiguredBoundedBuffer() async throws {
@@ -62,13 +64,13 @@ final class ArchiveAndBatchRenameTests: XCTestCase {
         let writes = StreamObservation()
         let service = ArchiveOperationService(accessPolicy: .init(isEnabled: true, rootURL: root), streamBufferSize: 4096) { point, count in
             writes.record(point: point, count: count)
-            if point == .createWrite, writes.creationWrites == 3 { throw CocoaError(.fileWriteNoSpace) }
+            if point == .createWrite, writes.creationWrites == 3 { throw CocoaError(.fileWriteOutOfSpace) }
         }
 
         await XCTAssertThrowsErrorAsync { _ = try await service.create(.init(sources: [source], destinationURL: archive)) }
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: archive.path))
-        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: root, includingPropertiesForKeys: nil).contains { $0.lastPathComponent.hasPrefix(".pulsefiles-archive-") })
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).contains { $0.lastPathComponent.hasPrefix(".pulsefiles-archive-") })
     }
 
     func testStoredZipRoundTripAndConfiguredLimits() async throws {
@@ -79,7 +81,7 @@ final class ArchiveAndBatchRenameTests: XCTestCase {
         let policy = SandboxFileAccessPolicy(isEnabled: true, rootURL: root)
         let service = ArchiveOperationService(accessPolicy: policy)
         let created = try await service.create(.init(sources: [source], destinationURL: archive))
-        XCTAssertTrue(created.succeededCompletely)
+        XCTAssertTrue(created.succeededCompletely, "\(created.failedItems) \(created.cleanupWarnings)")
         try FileManager.default.removeItem(at: source)
         let extracted = try await service.extract(.init(archiveURL: archive, destinationDirectory: root), conflictHandler: { _ in .cancel })
         XCTAssertTrue(extracted.succeededCompletely)
@@ -343,13 +345,16 @@ private final class ArchiveFailingFileManager: FileManager {
     var afterFirstPublication: (() -> Void)?
     private var publicationCount = 0
     private var publicationFailed = false
-    private var replacedUnrelated = false
 
     override func moveItem(at srcURL: URL, to dstURL: URL) throws {
         let isPublication = srcURL.path.contains(".pulsefiles-extract-") &&
             !srcURL.path.contains(".replacement-backups") &&
             dstURL.deletingLastPathComponent().lastPathComponent == "destination"
         if isPublication, dstURL.lastPathComponent == failPublicationNamed {
+            if let name = replaceBeforeRollbackNamed {
+                let published = dstURL.deletingLastPathComponent().appendingPathComponent(name)
+                try Data("unrelated".utf8).write(to: published, options: .atomic)
+            }
             publicationFailed = true
             throw CocoaError(.fileWriteNoPermission)
         }
@@ -366,15 +371,4 @@ private final class ArchiveFailingFileManager: FileManager {
         }
     }
 
-    override func fileExists(atPath path: String) -> Bool {
-        let url = URL(fileURLWithPath: path)
-        if publicationFailed, !replacedUnrelated,
-           url.deletingLastPathComponent().lastPathComponent == "destination",
-           url.lastPathComponent == replaceBeforeRollbackNamed {
-            replacedUnrelated = true
-            try? super.removeItem(at: url)
-            try? Data("unrelated".utf8).write(to: url)
-        }
-        return super.fileExists(atPath: path)
-    }
 }

@@ -4,6 +4,8 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+@testable import PulseFilesModels
+@testable import PulseFilesPresentationSupport
 
 final class FileTypeClassifierTests: XCTestCase {
     func testFolderUsesFolderCategory() {

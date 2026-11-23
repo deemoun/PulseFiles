@@ -78,13 +78,13 @@ package final class FileSystemProbeService: FileSystemProbing, @unchecked Sendab
                     }
                 }
                 cancellation.set {
+                    completion.finish(.unavailable)
                     operationTask.cancel()
-                    completion.finish(.timedOut)
                 }
                 Task.detached {
                     try? await Task.sleep(for: deadline)
+                    completion.finish(.timedOut)
                     operationTask.cancel()
-                    completion.finish(.unavailable)
                 }
             }
         } onCancel: {

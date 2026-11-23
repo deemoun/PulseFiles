@@ -5,6 +5,7 @@
 import XCTest
 import Darwin
 @testable import PulseFiles
+@testable import PulseFilesServices
 
 final class DescriptorRelativeMutationTests: XCTestCase {
     private var root: URL!

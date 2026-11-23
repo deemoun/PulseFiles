@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Foundation
+import PulseFilesCapabilities
 import XCTest
 @testable import PulseFilesServices
 
@@ -24,13 +25,13 @@ final class DirectorySizingServiceTests: XCTestCase {
     func testCancellationIsObservedByBlockingTraversal() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        let started = DispatchSemaphore(value: 0)
+        let started = expectation(description: "Traversal started")
         let service = fixture.service { _, _, token in
-            started.signal()
+            started.fulfill()
             while true { try token.checkCancellation(); Thread.sleep(forTimeInterval: 0.001) }
         }
         let task = Task { try await service.size(of: fixture.root) }
-        started.wait()
+        await fulfillment(of: [started], timeout: 5)
         task.cancel()
         do { _ = try await task.value; XCTFail("Expected cancellation") }
         catch is CancellationError { }
@@ -42,8 +43,9 @@ final class DirectorySizingServiceTests: XCTestCase {
         let service = fixture.service { _, _, _ in
             DirectorySizeResult(bytes: 123, completeness: .partial(skippedItemCount: 2))
         }
+        let result = try await service.size(of: fixture.root)
         XCTAssertEqual(
-            try await service.size(of: fixture.root),
+            result,
             DirectorySizeResult(bytes: 123, completeness: .partial(skippedItemCount: 2))
         )
     }
@@ -57,13 +59,13 @@ final class DirectorySizingServiceTests: XCTestCase {
             maximumQueuedInspections: 0
         ))
         let gate = DispatchSemaphore(value: 0)
-        let started = DispatchSemaphore(value: 0)
+        let started = expectation(description: "Traversal started")
         let service = DirectorySizingService(
             accessPolicy: fixture.policy, scheduler: scheduler,
-            traversal: { _, _, _ in started.signal(); gate.wait(); return .init(bytes: 1, completeness: .complete) }
+            traversal: { _, _, _ in started.fulfill(); gate.wait(); return .init(bytes: 1, completeness: .complete) }
         )
         let first = Task { try? await service.size(of: fixture.root) }
-        started.wait()
+        await fulfillment(of: [started], timeout: 5)
         do { _ = try await service.size(of: fixture.root); XCTFail("Expected saturation") }
         catch let rejection as FileSystemOperationScheduler.Rejection {
             XCTAssertEqual(rejection, .inspectionQueueFull)

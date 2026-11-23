@@ -4,6 +4,11 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+import PulseFilesCapabilities
+import PulseFilesModels
+import PulseFilesPresentationSupport
+import PulseFilesServices
+import PulseFilesUtilities
 
 @MainActor
 final class CompositionRootTests: XCTestCase {
@@ -57,7 +62,7 @@ final class CompositionRootTests: XCTestCase {
         XCTAssertTrue(windowSettings === settings)
         XCTAssertEqual(LocalizationConfiguration.language, .russian)
         XCTAssertEqual(
-            FileTypeColorPalette.folder.usingColorSpace(.deviceRGB),
+            FileTypeColorPalette.activeScheme.color(for: .folder).usingColorSpace(.deviceRGB),
             settings.fileColorScheme.color(for: .folder).usingColorSpace(.deviceRGB)
         )
     }

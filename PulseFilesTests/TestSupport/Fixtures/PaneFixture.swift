@@ -4,6 +4,9 @@
 import Foundation
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
+import PulseFilesPane
+@testable import PulseFilesServices
 
 @MainActor
 final class PaneFixture {
@@ -20,7 +23,7 @@ final class PaneFixture {
     ) throws {
         sandbox = try SandboxFixture(testCase: testCase)
         root = sandbox.allowedDirectory
-        accessPolicy = sandbox.policy
+        accessPolicy = SandboxFileAccessPolicy(isEnabled: true, rootURL: root)
         fileSystem = FileSystemService(accessPolicy: accessPolicy, scheduler: FileSystemOperationScheduler())
         viewModel = FilePaneViewModel(
             initialDirectory: root,

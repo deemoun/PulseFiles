@@ -4,6 +4,10 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+import PulseFilesCapabilities
+import PulseFilesModels
+import PulseFilesPresentationSupport
+import PulseFilesServices
 @testable import PulseFilesTerminal
 
 @MainActor
@@ -65,7 +69,7 @@ final class CompositionRootUITests: XCTestCase {
         XCTAssertTrue(composition.paneFileSystems.allSatisfy { $0 === fileSystem })
         XCTAssertTrue(composition.panePolicyIdentities.allSatisfy { $0 == ObjectIdentifier(policy) })
         XCTAssertTrue(composition.sidebarPolicyIdentity == ObjectIdentifier(policy))
-        XCTAssertTrue(composition.sidebarDirectorySizing === directorySizing)
+        XCTAssertTrue((composition.sidebarDirectorySizing as? CompositionDirectorySizingSpy) === directorySizing)
         XCTAssertTrue(directorySizing.accessPolicy === policy)
         XCTAssertTrue(composition.terminalPolicyIdentity == ObjectIdentifier(policy))
         XCTAssertTrue(composition.folderAccessGrants === grants)

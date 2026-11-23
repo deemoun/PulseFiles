@@ -3,6 +3,9 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesCapabilities
+import PulseFilesModels
+@testable import PulseFilesServices
 @testable import PulseFilesPane
 
 @MainActor
@@ -455,7 +458,7 @@ final class FilePaneViewModelTests: XCTestCase {
         viewModel.navigate(to: first)
         await fileSystem.waitForRead()
         viewModel.navigate(to: second)
-        await fileSystem.waitForRead()
+        await fileSystem.waitForRead(count: 2)
         fileSystem.resumeNewest(items: [TestFileSystem.item(named: "New.txt", in: second)])
         await waitUntilLoaded(viewModel)
         fileSystem.resume(items: [TestFileSystem.item(named: "Old.txt", in: first)])
@@ -533,6 +536,7 @@ final class FilePaneViewModelTests: XCTestCase {
         await waitUntilLoaded(viewModel)
         let history = viewModel.navigationHistory
         fileSystem.neverCompletes = true
+        defer { fileSystem.completeTimedOutReads() }
 
         viewModel.goBack()
         await waitUntilLoaded(viewModel)
@@ -556,7 +560,7 @@ final class FilePaneViewModelTests: XCTestCase {
         viewModel.goBack()
         await fileSystem.waitForRead()
         viewModel.navigate(to: newest)
-        await fileSystem.waitForRead()
+        await fileSystem.waitForRead(count: 2)
         fileSystem.resumeNewest(items: [])
         await waitUntilLoaded(viewModel)
         fileSystem.resume(items: [])
@@ -657,7 +661,7 @@ private final class NeverCompletingFileSystem: FileSystemServicing {
     }
 
     func directorySnapshotMetadata(at url: URL) async throws -> DirectorySnapshotMetadata {
-        DirectorySnapshotMetadata(resourceIdentifier: url.path, changeDate: .distantPast)
+        DirectorySnapshotMetadata(resourceIdentifier: url.path, changeDate: neverCompletes ? .distantFuture : .distantPast)
     }
 }
 
@@ -665,8 +669,8 @@ private final class SuspendedFileSystem: FileSystemServicing {
     private var continuations: [CheckedContinuation<[FileItem], Never>] = []
     private(set) var lastResumedReadObservedCancellation = false
 
-    func waitForRead() async {
-        while continuations.isEmpty {
+    func waitForRead(count: Int = 1) async {
+        while continuations.count < count {
             await Task.yield()
         }
     }

@@ -7,6 +7,7 @@ import PulseFilesUtilities
 package protocol FileTableViewActionDelegate: AnyObject {
     func fileTableViewDidActivate(_ tableView: FileTableView)
     func fileTableView(_ tableView: FileTableView, contextMenuForRow row: Int) -> NSMenu?
+    func fileTableView(_ tableView: FileTableView, didOpenRow row: Int)
     func fileTableView(_ tableView: FileTableView, didFocusRow row: Int)
     func fileTableView(_ tableView: FileTableView, handleKeyDown event: NSEvent) -> Bool
 }
@@ -20,6 +21,13 @@ package final class FileTableView: NSTableView {
         // must remain presentation-only: it may not reload or reorder rows.
         actionDelegate?.fileTableViewDidActivate(self)
         let row = row(at: convert(event.locationInWindow, from: nil))
+        if event.clickCount == 2, row >= 0, editedRow < 0,
+           event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty,
+           let actionDelegate {
+            window?.makeFirstResponder(self)
+            actionDelegate.fileTableView(self, didOpenRow: row)
+            return
+        }
         super.mouseDown(with: event)
         if row >= 0 { actionDelegate?.fileTableView(self, didFocusRow: row) }
     }

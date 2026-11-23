@@ -4,6 +4,7 @@
 import Foundation
 import XCTest
 @testable import PulseFiles
+@testable import PulseFilesServices
 
 final class DirectoryMonitorTests: XCTestCase {
     func testRapidStartStopStartIgnoresEventFromOlderSourceGeneration() {

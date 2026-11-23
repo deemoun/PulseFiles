@@ -4,8 +4,14 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+import PulseFilesCapabilities
+import PulseFilesModels
+import PulseFilesPresentationSupport
+import PulseFilesServices
+import PulseFilesUtilities
 @testable import PulseFilesSidebar
 
+@MainActor
 final class SidebarSelectionInspectorPresentationTests: XCTestCase {
     @MainActor
     func testProtectedHomePathIsReadableWithoutChangingSelectedURL() throws {
@@ -108,7 +114,7 @@ final class SidebarSelectionInspectorPresentationTests: XCTestCase {
             recentLocations: RecentLocationService(defaults: defaults),
             bookmarkService: BookmarkService(defaults: defaults),
             settings: SettingsService.testing(defaults: defaults),
-            accessPolicy: .current,
+            accessPolicy: SandboxFileAccessPolicy.current,
             volumeDiscovery: VolumeDiscoveryService(),
             directorySizing: ImmediateSidebarSizing(),
             metadataReader: { url in
@@ -148,7 +154,7 @@ final class SidebarSelectionInspectorPresentationTests: XCTestCase {
             recentLocations: RecentLocationService(defaults: defaults),
             bookmarkService: BookmarkService(defaults: defaults),
             settings: SettingsService.testing(defaults: defaults),
-            accessPolicy: .current,
+            accessPolicy: SandboxFileAccessPolicy.current,
             volumeDiscovery: VolumeDiscoveryService(),
             directorySizing: sizing
         )
@@ -178,7 +184,7 @@ final class SidebarSelectionInspectorPresentationTests: XCTestCase {
             recentLocations: RecentLocationService(defaults: defaults),
             bookmarkService: BookmarkService(defaults: defaults),
             settings: SettingsService.testing(defaults: defaults),
-            accessPolicy: .current,
+            accessPolicy: SandboxFileAccessPolicy.current,
             volumeDiscovery: VolumeDiscoveryService(),
             directorySizing: ImmediateSidebarSizing(),
             metadataReader: { _ in throw MetadataReaderError.failed }

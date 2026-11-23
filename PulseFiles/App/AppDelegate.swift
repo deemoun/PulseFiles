@@ -36,8 +36,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         userDefaults: UserDefaults = .standard,
         sandboxRootEnsurer: @escaping () -> Void = ExperimentalFlags.ensureAppSandboxRootExists
     ) -> MainWindowController {
-        let repository = SettingsRepository(defaults: userDefaults)
-        let folderAccessGrants = FolderAccessGrantService(defaults: userDefaults)
+        let (settings, policy) = productionSettings(defaults: userDefaults)
+        return makeMainWindowController(settings: settings, accessPolicy: policy, sandboxRootEnsurer: sandboxRootEnsurer)
+    }
+
+    private static func productionSettings(defaults: UserDefaults) -> (SettingsService, SandboxFileAccessPolicy) {
+        let repository = SettingsRepository(defaults: defaults)
+        let folderAccessGrants = FolderAccessGrantService(defaults: defaults)
         let accessPolicy = SandboxFileAccessPolicy(
             rootURL: ExperimentalFlags.appSandboxRoot,
             grantService: folderAccessGrants
@@ -53,16 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             folderAccessGrants: folderAccessGrants,
             sessionState: WindowSessionState()
         )
-        let dependencies = MainWindowDependencies.production(
-            accessPolicy: accessPolicy,
-            folderAccessGrants: folderAccessGrants
-        )
-        return MainWindowController(
-            settings: settings,
-            dependencies: dependencies,
-            workflowDependencies: .production(from: dependencies, accessPolicy: accessPolicy),
-            sandboxRootEnsurer: sandboxRootEnsurer
-        )
+        return (settings, accessPolicy)
     }
 
     /// Test/integration seam for an already assembled settings capability.
@@ -87,23 +83,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fileSystemProbe: (any FileSystemProbing)? = nil,
         mainWindowControllerFactory: ((SettingsService) -> MainWindowController)? = nil
     ) {
-        let productionController = settings == nil
-            ? Self.makeProductionMainWindowController(userDefaults: userDefaults)
-            : nil
-        let settings = settings ?? productionController!.settingsForComposition
-        let assembledAccessPolicy = productionController?.accessPolicyForComposition ?? accessPolicy
+        let (settings, assembledAccessPolicy) = settings.map { ($0, accessPolicy) }
+            ?? Self.productionSettings(defaults: userDefaults)
         self.launchArguments = launchArguments
         self.userDefaults = userDefaults
         self.settings = settings
         self.accessPolicy = assembledAccessPolicy
         self.fileManager = fileManager
         self.fileSystemProbe = fileSystemProbe ?? FileSystemProbeService(fileManager: fileManager)
-        var initialController = productionController
         self.mainWindowControllerFactory = mainWindowControllerFactory ?? { settings in
-            if let controller = initialController {
-                initialController = nil
-                return controller
-            }
             return Self.makeMainWindowController(settings: settings, accessPolicy: assembledAccessPolicy)
         }
         super.init()

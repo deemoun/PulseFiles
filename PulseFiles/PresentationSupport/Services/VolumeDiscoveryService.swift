@@ -126,7 +126,7 @@ package final class VolumeChangeMonitor {
   private let notificationCenter: NotificationCenter
   private var observers: [NSObjectProtocol] = []
   private var lastKnownVolumes: [Volume]
-  private var discoveryTask: Task<Void, Never>?
+  private(set) var discoveryTask: Task<Void, Never>?
   private var discoveryGeneration = 0
 
   package init(

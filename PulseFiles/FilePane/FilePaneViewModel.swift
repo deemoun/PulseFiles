@@ -541,8 +541,8 @@ package final class FilePaneViewModel {
         state.currentDirectory = previousDirectory
         navigation.rollBack(historyTransition)
         items = previousItems
-        loadFailure = DirectoryLoadFailure(directory: directory, error: error)
-        errorMessage = error.localizedDescription
+        loadFailure = error is CancellationError ? nil : DirectoryLoadFailure(directory: directory, error: error)
+        errorMessage = loadFailure == nil ? nil : error.localizedDescription
         onChange?()
         resolvePendingRefresh(afterLoadGeneration: changeGeneration)
     }

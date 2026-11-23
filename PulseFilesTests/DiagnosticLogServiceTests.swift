@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesServices
 
 @MainActor
 final class DiagnosticLogServiceTests: XCTestCase {

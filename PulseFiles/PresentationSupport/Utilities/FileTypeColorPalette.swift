@@ -311,7 +311,7 @@ package enum FileTypeColorPalette {
 
         let selectedTextColor = (isActivePane ? NSColor.selectedTextColor : NSColor.unemphasizedSelectedTextColor)
             .resolvedColorIfNeeded(with: appearance)
-        return blend(categoryColor, over: selectedTextColor, fraction: 0.28)
+        return blend(categoryColor, over: selectedTextColor, fraction: isActivePane ? 0.28 : 0.40)
     }
 
     package static func color(for style: FileVisualStyle, appearance: NSAppearance?) -> NSColor {

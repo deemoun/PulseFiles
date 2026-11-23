@@ -4,6 +4,9 @@
 import XCTest
 import PulseFilesPresentationCommands
 @testable import PulseFiles
+import PulseFilesCapabilities
+@testable import PulseFilesModels
+import PulseFilesWorkflows
 @testable import PulseFilesPane
 
 @MainActor

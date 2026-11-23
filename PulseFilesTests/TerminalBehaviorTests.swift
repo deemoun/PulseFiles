@@ -4,6 +4,10 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+import PulseFilesCapabilities
+import PulseFilesPresentationSupport
+import PulseFilesServices
+import PulseFilesTerminal
 
 final class TerminalBehaviorTests: XCTestCase {
     private var defaultsFixture: IsolatedDefaultsFixture!
@@ -35,6 +39,8 @@ final class TerminalBehaviorTests: XCTestCase {
         let window = NSWindow(contentViewController: controller)
         defer { window.contentViewController = nil }
         let text = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? TerminalTextView }.first)
+        window.setContentSize(NSSize(width: 640, height: 180))
+        controller.view.layoutSubtreeIfNeeded()
         controller.receiveOutputForTesting("VISIBLE_OUTPUT\n")
         controller.flushOutputForTesting()
         for size in [NSSize(width: 640, height: 180), NSSize(width: 900, height: 250), NSSize(width: 400, height: 140)] {
@@ -125,7 +131,7 @@ final class TerminalBehaviorTests: XCTestCase {
     @MainActor
     func testStopTerminatesPersistentSessionAndReportsTermination() {
         let process = FakeTerminalProcess()
-        let controller = TerminalViewController(terminalService: TerminalService(), processFactory: { process }, accessPolicy: .current)
+        let controller = TerminalViewController(terminalService: TerminalService(), processFactory: { process }, accessPolicy: SandboxFileAccessPolicy.current)
         controller.isShellInteractionAllowedProvider = { true }
         controller.loadView()
         controller.viewDidLoad()
@@ -236,7 +242,7 @@ final class TerminalBehaviorTests: XCTestCase {
     func testStoppingFinishedTerminalSessionDoesNotReportTermination() {
         let process = FakeTerminalProcess()
         process.isRunning = false
-        let controller = TerminalViewController(terminalService: TerminalService(), processFactory: { process }, accessPolicy: .current)
+        let controller = TerminalViewController(terminalService: TerminalService(), processFactory: { process }, accessPolicy: SandboxFileAccessPolicy.current)
         controller.isShellInteractionAllowedProvider = { true }
         controller.loadView()
         controller.viewDidLoad()
@@ -251,7 +257,7 @@ final class TerminalBehaviorTests: XCTestCase {
     @MainActor
     func testResetSessionStopsCommandAndClearsPriorTerminalOutput() {
         let process = FakeTerminalProcess()
-        let controller = TerminalViewController(terminalService: TerminalService(), processFactory: { process }, accessPolicy: .current)
+        let controller = TerminalViewController(terminalService: TerminalService(), processFactory: { process }, accessPolicy: SandboxFileAccessPolicy.current)
         controller.isShellInteractionAllowedProvider = { true }
         controller.loadView()
         controller.viewDidLoad()

@@ -3,6 +3,8 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesCapabilities
+@testable import PulseFilesServices
 
 @MainActor
 final class AuthorizedFolderSelectionCoordinatorTests: XCTestCase {

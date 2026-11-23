@@ -3,6 +3,8 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesCapabilities
+import PulseFilesServices
 
 final class StagingOwnershipServiceTests: XCTestCase {
     private var root: URL!
@@ -160,7 +162,7 @@ final class StagingOwnershipServiceTests: XCTestCase {
     private func makeRecord(name: String, state: StagingOperationState, date: Date = .distantPast, stagingIdentity: String? = nil, destination: URL? = nil) throws -> StagingOwnershipRecord {
         let staging = root.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
-        let destination = destination ?? root
+        let destination = try XCTUnwrap(destination ?? root)
         return .init(operationID: UUID(), stagingURL: staging, createdAt: date, destinationURL: destination, stagingIdentity: stagingIdentity ?? staging.path, destinationIdentity: destination.path, state: state)
     }
 

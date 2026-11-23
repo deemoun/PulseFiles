@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesServices
 
 final class StandardFolderAccessServiceTests: XCTestCase {
     func testResolvesStandardFolderWithFileManagerSearchPathDirectory() {

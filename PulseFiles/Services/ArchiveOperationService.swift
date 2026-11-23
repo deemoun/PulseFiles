@@ -158,7 +158,7 @@ package final class ArchiveOperationService {
                                              completedByteCount: try int64(completedBytes), totalByteCount: try int64(totalBytes)))
             }
             let children = try fileManager.contentsOfDirectory(at: staging.directory, includingPropertiesForKeys: nil, options: [])
-                .filter { $0 != staging.marker }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+                .filter { $0.lastPathComponent != staging.marker.lastPathComponent }.sorted { $0.lastPathComponent < $1.lastPathComponent }
             var decisions: [(URL, URL, FileConflictResolution, Bool)] = []
             for child in children {
                 let destination = request.destinationDirectory.appendingPathComponent(child.lastPathComponent)

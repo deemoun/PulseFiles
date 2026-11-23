@@ -69,6 +69,10 @@ for cross-cutting, runnable-app, or release changes.
 | `./scripts/build_release_app.sh` | Build the release app bundle. |
 | `scripts/release_validation.sh --signed-app PATH/TO/PulseFiles.app` | Produce macOS signed-release validation evidence; requires a valid signed app and Accessibility automation. |
 
+If the standalone Command Line Tools cannot resolve XCTest, run all five targets with
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swift test`.
+This selects full Xcode for that command only.
+
 The package uses Swift tools 5.9. Build scripts use isolated SwiftPM paths under
 `.build` and emit bundles under `artifacts`; neither directory belongs in commits.
 

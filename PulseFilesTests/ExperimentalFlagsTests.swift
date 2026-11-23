@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesUtilities
 
 final class ExperimentalFlagsTests: XCTestCase {
     private var fixture: IsolatedDefaultsFixture!

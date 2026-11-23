@@ -113,35 +113,35 @@ fi
 
 # Manifest paths and all direct internal dependencies are compared to policy.
 case_root="$(new_case stale-target-path)"
-sed -i 's|path: "PulseFiles/FilePane"|path: "PulseFiles/App"|' "$case_root/Package.swift"
+sed -i.bak 's|path: "PulseFiles/FilePane"|path: "PulseFiles/App"|' "$case_root/Package.swift"
 if run_validator "$case_root"; then
   echo 'ERROR: stale target path was accepted' >&2
   exit 1
 fi
 
 case_root="$(new_case undeclared-manifest-dependency)"
-sed -i 's/dependencies: \["PulseFilesUtilities"\], path: "PulseFiles\/Models"/dependencies: ["PulseFilesUtilities", "PulseFilesTerminal"], path: "PulseFiles\/Models"/' "$case_root/Package.swift"
+sed -i.bak 's/dependencies: \["PulseFilesUtilities"\], path: "PulseFiles\/Models"/dependencies: ["PulseFilesUtilities", "PulseFilesTerminal"], path: "PulseFiles\/Models"/' "$case_root/Package.swift"
 if run_validator "$case_root"; then
   echo 'ERROR: undeclared manifest dependency was accepted' >&2
   exit 1
 fi
 
 case_root="$(new_case missing-manifest-dependency)"
-sed -i 's/"PulseFilesWorkflows", //' "$case_root/Package.swift"
+sed -i.bak 's/"PulseFilesWorkflows", //' "$case_root/Package.swift"
 if run_validator "$case_root"; then
   echo 'ERROR: missing direct manifest dependency was accepted' >&2
   exit 1
 fi
 
 case_root="$(new_case stale-documented-test-inventory)"
-sed -i '/^| PulseFilesWorkflowsTests |/d' "$case_root/DOCUMENTATION.md"
+sed -i.bak '/^| PulseFilesWorkflowsTests |/d' "$case_root/DOCUMENTATION.md"
 if run_validator "$case_root"; then
   echo 'ERROR: stale documented test target inventory was accepted' >&2
   exit 1
 fi
 
 case_root="$(new_case unnecessary-target-dependency)"
-sed -i '/import PulseFilesUtilities/d' "$case_root/PulseFiles/Models/FixtureImports.swift"
+sed -i.bak '/import PulseFilesUtilities/d' "$case_root/PulseFiles/Models/FixtureImports.swift"
 if run_validator "$case_root"; then
   echo 'ERROR: unnecessary target dependency was accepted' >&2
   exit 1

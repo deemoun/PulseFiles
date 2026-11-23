@@ -4,6 +4,9 @@
 import AppKit
 import Foundation
 @testable import PulseFiles
+import PulseFilesCapabilities
+import PulseFilesModels
+import PulseFilesServices
 
 final class TestFileSystem: FileSystemServicing {
     private var itemsByDirectory: [URL: [FileItem]]
@@ -23,6 +26,7 @@ final class TestFileSystem: FileSystemServicing {
 
     func setError(_ error: Error, for directory: URL) {
         errorsByDirectory[directory] = error
+        metadataErrorsByDirectory[directory] = error
     }
 
     func setItemReadFailures(_ failures: [DirectoryItemReadFailure], for directory: URL) {

@@ -3,6 +3,8 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
+@testable import PulseFilesServices
 
 final class DiagnosticsExportServiceTests: XCTestCase {
     func testRedactorExcludesSensitiveCategoriesValuesAndPaths() {

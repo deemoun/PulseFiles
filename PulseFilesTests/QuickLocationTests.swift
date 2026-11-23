@@ -3,6 +3,8 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
+import PulseFilesPresentationSupport
 
 final class QuickLocationTests: XCTestCase {
     func testAssemblyPreservesBookmarkOrderAndAvailability() {

@@ -4,6 +4,7 @@
 import Foundation
 import XCTest
 @testable import PulseFiles
+import PulseFilesUtilities
 
 final class LocalizationTests: XCTestCase {
     override func tearDown() {

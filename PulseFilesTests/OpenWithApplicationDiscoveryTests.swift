@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesPresentationSupport
 
 @MainActor
 final class OpenWithApplicationDiscoveryTests: XCTestCase {

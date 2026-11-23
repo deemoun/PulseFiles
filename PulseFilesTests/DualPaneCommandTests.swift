@@ -5,6 +5,7 @@ import AppKit
 import XCTest
 import PulseFilesPresentationCommands
 @testable import PulseFiles
+import PulseFilesWorkflows
 
 final class DualPaneCommandTests: XCTestCase {
     private let leftURL = URL(fileURLWithPath: "/left")

@@ -119,7 +119,7 @@ package final class DirectoryLoadCoordinator {
                 self.state = .loaded(generation: generation, directory: request.directory)
                 completion(generation, .success(result))
             } catch {
-                guard !(error is CancellationError), let self, self.isCurrent(generation) else { return }
+                guard !Task.isCancelled, let self, self.isCurrent(generation) else { return }
                 self.watchdog?.cancel(); self.watchdog = nil; self.task = nil
                 self.state = .failed(generation: generation, directory: request.directory, error: error)
                 completion(generation, .failure(error))

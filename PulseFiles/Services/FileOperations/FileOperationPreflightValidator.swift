@@ -194,19 +194,21 @@ package final class FileOperationPreflightValidator {
     }
 
     package static func defaultPathSafetyState(for url: URL) -> FileOperationPathSafetyState {
-        guard let values = try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey, .ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey, .isAliasFileKey]) else {
+        guard let values = try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey, .ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey, .isSymbolicLinkKey, .isAliasFileKey]) else {
             return FileOperationPathSafetyState(isAvailable: false)
         }
         return FileOperationPathSafetyState(
             isAvailable: true,
             isReadOnlyVolume: values.volumeIsReadOnly == true,
             isICloudPlaceholder: values.isUbiquitousItem == true && values.ubiquitousItemDownloadingStatus != .current,
-            isFinderAlias: values.isAliasFile == true
+            isFinderAlias: values.isAliasFile == true && values.isSymbolicLink != true
         )
     }
 
     package func itemIdentity(at url: URL) -> String? {
-        guard let identifier = try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier else { return nil }
+        var freshURL = url
+        freshURL.removeAllCachedResourceValues()
+        guard let identifier = try? freshURL.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier else { return nil }
         return String(describing: identifier)
     }
 }

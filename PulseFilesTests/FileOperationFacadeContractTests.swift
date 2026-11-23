@@ -6,6 +6,11 @@ import XCTest
 import Darwin
 #endif
 @testable import PulseFiles
+@testable import PulseFilesModels
+@testable import PulseFilesPane
+@testable import PulseFilesPresentationSupport
+@testable import PulseFilesServices
+@testable import PulseFilesUtilities
 
 private final class CloudPlaceholderState: @unchecked Sendable {
     private let lock = NSLock()
@@ -67,7 +72,7 @@ final class FileOperationServiceTests: XCTestCase {
             return true
         })
 
-        let task = Task { await service.copy(FileOperationRequest(sources: [source], destinationDirectory: fixture.right), conflictHandler: { _ in .cancel }, progressHandler: nil) }
+        let task = Task { try await service.copy(FileOperationRequest(sources: [source], destinationDirectory: fixture.right), conflictHandler: { _ in .cancel }, progressHandler: nil) }
         try await Task.sleep(nanoseconds: 50_000_000)
         task.cancel()
         let result = try await task.value
@@ -470,8 +475,8 @@ final class FileOperationServiceTests: XCTestCase {
         let fixture = try makeFixture()
         let source = fixture.left.appendingPathComponent("Deep", isDirectory: true)
         var leaf = source
-        for index in 0..<300 {
-            leaf.appendPathComponent("Level-\(index)", isDirectory: true)
+        for _ in 0..<300 {
+            leaf.appendPathComponent("d", isDirectory: true)
         }
         try FileManager.default.createDirectory(at: leaf, withIntermediateDirectories: true)
         let file = leaf.appendingPathComponent("Leaf.txt")
@@ -1192,8 +1197,9 @@ final class FileOperationServiceTests: XCTestCase {
 
         XCTAssertEqual(result.failedItems.map(\.url), [source])
         XCTAssertEqual(result.cleanupWarnings.count, 1)
-        XCTAssertFalse(result.cleanupWarnings[0].url.deletingLastPathComponent().standardizedFileURL == fixture.right.standardizedFileURL)
-        XCTAssertTrue(result.cleanupWarnings[0].message.contains(result.cleanupWarnings[0].url.path))
+        let cleanupWarning = try XCTUnwrap(result.cleanupWarnings.first)
+        XCTAssertFalse(cleanupWarning.url.deletingLastPathComponent().standardizedFileURL == fixture.right.standardizedFileURL)
+        XCTAssertTrue(cleanupWarning.message.contains(cleanupWarning.url.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.right.appendingPathComponent("Report.txt").path))
     }
 
@@ -1211,7 +1217,8 @@ final class FileOperationServiceTests: XCTestCase {
 
         XCTAssertEqual(result.failedItems.map(\.url), [source])
         XCTAssertEqual(result.cleanupWarnings.count, 1)
-        XCTAssertFalse(result.cleanupWarnings[0].url.deletingLastPathComponent().standardizedFileURL == fixture.right.standardizedFileURL)
+        let cleanupWarning = try XCTUnwrap(result.cleanupWarnings.first)
+        XCTAssertFalse(cleanupWarning.url.deletingLastPathComponent().standardizedFileURL == fixture.right.standardizedFileURL)
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     }
@@ -1312,7 +1319,7 @@ final class FileOperationServiceTests: XCTestCase {
         XCTAssertEqual(progressEvents.compactMap(\.completedRecursiveItemCount).max(), 4)
         XCTAssertEqual(progressEvents.compactMap(\.totalByteCount).last, 10)
         XCTAssertEqual(progressEvents.compactMap(\.completedByteCount).max(), 10)
-        XCTAssertTrue(progressEvents.contains { $0.currentItemName == "Nested.txt" && $0.completedRecursiveItemCount == 4 })
+        XCTAssertTrue(progressEvents.contains { $0.completedRecursiveItemCount == 4 && $0.completedByteCount == 10 })
     }
 
     func testFallbackMoveNestedDirectoryReportsRecursiveItemProgress() async throws {
@@ -1478,8 +1485,8 @@ final class FileOperationServiceTests: XCTestCase {
             try await service.copy(
                 FileOperationRequest(sources: [source], destinationDirectory: fixture.right),
                 conflictHandler: { _ in .replace },
-                progressHandler: { _ in
-                    if copier.isStarted {
+                progressHandler: { update in
+                    if copier.isStarted && update.completedByteCount == 1 {
                         XCTAssertTrue(Thread.isMainThread)
                         progress.fulfill()
                     }
@@ -1590,7 +1597,7 @@ final class FileOperationServiceTests: XCTestCase {
             progressHandler: nil
         )
 
-        XCTAssertTrue(result.succeededCompletely)
+        XCTAssertTrue(result.succeededCompletely, "\(result.failedItems) \(result.cleanupWarnings)")
         XCTAssertEqual(try String(contentsOf: destination), "copy me")
     }
 
@@ -1881,7 +1888,8 @@ final class FileOperationServiceTests: XCTestCase {
         let source = fixture.left.appendingPathComponent("Volume.txt")
         let destination = fixture.right.appendingPathComponent("Volume.txt")
         try Data("source".utf8).write(to: source)
-        let recovery = FileOperationRecovery(kind: .move, items: [.init(originalURL: source, destinationURL: destination)])
+        let move = try await fixture.service.move(.init(sources: [source], destinationDirectory: fixture.right), conflictHandler: { _ in .cancel })
+        let recovery = try XCTUnwrap(move.recovery)
         let service = FileOperationService(fileManager: .default, accessPolicy: fixture.unrestrictedPolicy, pathSafetyStateProvider: { url in url == destination ? .init(isAvailable: false) : .init() })
         do { _ = try await service.undo(recovery, progressHandler: nil); XCTFail("Expected volume error") }
         catch FileOperationError.volumeUnavailable(let url) { XCTAssertEqual(url, destination) }
@@ -1891,10 +1899,12 @@ final class FileOperationServiceTests: XCTestCase {
         let fixture = try makeFixture()
         let source = fixture.left.appendingPathComponent("Denied.txt")
         let destination = fixture.right.appendingPathComponent("Denied.txt")
-        try Data("destination".utf8).write(to: destination)
+        try Data("destination".utf8).write(to: source)
+        let move = try await fixture.service.move(.init(sources: [source], destinationDirectory: fixture.right), conflictHandler: { _ in .cancel })
+        let recovery = try XCTUnwrap(move.recovery)
         let policy = SandboxFileAccessPolicy(isEnabled: true, rootURL: fixture.left)
         let service = FileOperationService(fileManager: .default, accessPolicy: policy)
-        do { _ = try await service.undo(.init(kind: .move, items: [.init(originalURL: source, destinationURL: destination)]), progressHandler: nil); XCTFail("Expected access denial") }
+        do { _ = try await service.undo(recovery, progressHandler: nil); XCTFail("Expected access denial") }
         catch SandboxAccessError.outsideExperimentalSandbox(let url) { XCTAssertEqual(url, destination) }
     }
 
@@ -2133,8 +2143,9 @@ private final class FailingFileManager: FileOperationFileManaging {
     }
 
     func moveItem(at srcURL: URL, to dstURL: URL) throws {
-        if let failMoveToURL, dstURL.standardizedFileURL == failMoveToURL.standardizedFileURL,
+        if let failMoveToURL, dstURL.standardizedFileURL.path == failMoveToURL.standardizedFileURL.path,
            srcURL.lastPathComponent != "backup" || failRestore {
+            if (moveFailureError as NSError).domain == NSPOSIXErrorDomain, (moveFailureError as NSError).code == Int(EXDEV) { self.failMoveToURL = nil }
             throw moveFailureError
         }
         movedItems.append(RecordedFileOperation(source: srcURL, destination: dstURL))

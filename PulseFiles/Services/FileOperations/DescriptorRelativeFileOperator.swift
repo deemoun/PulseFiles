@@ -46,20 +46,19 @@ package final class DescriptorRelativeFileOperator {
         defer { sourceParent.close() }
         let destinationParent = try OpenDirectoryCapability(directory: destination.deletingLastPathComponent())
         defer { destinationParent.close() }
-        let identity = try sourceParent.itemIdentity(named: source.lastPathComponent)
-        try sourceParent.requireItem(named: source.lastPathComponent, identity: identity)
-        try sourceParent.renameItem(named: source.lastPathComponent, to: destinationParent, named: destination.lastPathComponent)
+        let identity = try sourceParent.itemIdentity(named: source.lastPathComponent, allowSymbolicLink: true)
+        try sourceParent.renameItem(named: source.lastPathComponent, to: destinationParent, named: destination.lastPathComponent, expectedIdentity: identity)
         #else
         try fileManager.moveItem(at: source, to: destination)
         #endif
     }
 
-    package func remove(_ url: URL) throws {
+    package func remove(_ url: URL, recursively: Bool = false) throws {
         #if os(macOS)
         guard usesDescriptorCapabilities else { try fileManager.removeItem(at: url); return }
         let parent = try OpenDirectoryCapability(directory: url.deletingLastPathComponent())
         defer { parent.close() }
-        try parent.removeItem(named: url.lastPathComponent)
+        try parent.removeItem(named: url.lastPathComponent, recursively: recursively)
         #else
         try fileManager.removeItem(at: url)
         #endif

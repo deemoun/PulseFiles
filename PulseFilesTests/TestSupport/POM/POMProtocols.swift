@@ -3,6 +3,8 @@
 
 import Foundation
 @testable import PulseFiles
+import PulseFilesModels
+import PulseFilesWorkflows
 
 /// Shared contract for top-level app page objects.
 ///

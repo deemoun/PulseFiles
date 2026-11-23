@@ -4,6 +4,8 @@
 import Foundation
 import XCTest
 @testable import PulseFiles
+import PulseFilesModels
+@testable import PulseFilesServices
 
 final class ScratchFolderCleanupServiceTests: XCTestCase {
     func testEmptyFolderInventoryAndCleanupPreserveRoot() async throws {

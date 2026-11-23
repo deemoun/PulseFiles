@@ -3,6 +3,8 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesServices
+import PulseFilesUtilities
 
 final class FileOperationComponentTests: XCTestCase {
     func testKeepBothPlannerSkipsReservedAndExistingNames() {

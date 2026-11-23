@@ -5,6 +5,9 @@ import AppKit
 import Foundation
 import XCTest
 @testable import PulseFiles
+@testable import PulseFilesPresentationCommands
+import PulseFilesPresentationSupport
+import PulseFilesWorkflows
 
 /// Logic-backed command-bar robot for the SwiftPM unit test target.
 ///

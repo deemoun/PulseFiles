@@ -5,6 +5,7 @@ import XCTest
 @testable import PulseFiles
 @testable import PulseFilesPane
 
+@MainActor
 final class FilePaneContextMenuProviderTests: XCTestCase {
     func testParentContextMapsToParentCommand() {
         XCTAssertEqual(FilePaneContextMenuProvider.entries(for: .parent).compactMap(\.command), [.parent])

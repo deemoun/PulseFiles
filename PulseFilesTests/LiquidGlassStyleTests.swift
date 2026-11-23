@@ -4,6 +4,7 @@
 import AppKit
 import XCTest
 @testable import PulseFiles
+import PulseFilesPresentationSupport
 
 final class LiquidGlassStyleTests: XCTestCase {
     func testInjectedSettingsControlPanelStyleRegardlessOfStandardDefaults() throws {

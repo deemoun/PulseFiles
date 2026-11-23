@@ -3,6 +3,10 @@
 
 import XCTest
 @testable import PulseFiles
+import PulseFilesCapabilities
+@testable import PulseFilesPresentationSupport
+@testable import PulseFilesServices
+import PulseFilesSidebar
 
 final class VolumeDiscoveryServiceTests: XCTestCase {
     func testScratchSidebarItemUsesConfiguredAccessibleDirectory() throws {
@@ -106,14 +110,16 @@ final class VolumeDiscoveryServiceTests: XCTestCase {
         let center = NotificationCenter()
         let monitor = VolumeChangeMonitor(discovery: discovery, notificationCenter: center)
         var published: [VolumeChange] = []
-        monitor.onVolumesChanged = { published.append($0) }
-        await Task.yield()
+        let publications = expectation(description: "Cached and refreshed volume lists")
+        publications.expectedFulfillmentCount = 2
+        monitor.onVolumesChanged = { published.append($0); publications.fulfill() }
+        await monitor.discoveryTask?.value
 
         discovery.volumes = [volume(name: "Existing", path: "/"), volume(name: "Mounted", path: "/Volumes/Mounted")]
         center.post(name: NSWorkspace.didMountNotification, object: nil)
-        XCTAssertEqual(published.last?.previous.map(\.displayName), ["Existing"])
-        XCTAssertEqual(published.last?.current.map(\.displayName), ["Existing"])
-        await Task.yield()
+        await fulfillment(of: [publications], timeout: 2)
+        XCTAssertEqual(published.first?.previous.map(\.displayName), ["Existing"])
+        XCTAssertEqual(published.first?.current.map(\.displayName), ["Existing"])
 
         XCTAssertEqual(published.last?.previous.map(\.displayName), ["Existing"])
         XCTAssertEqual(published.last?.current.map(\.displayName), ["Existing", "Mounted"])

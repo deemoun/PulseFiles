@@ -10,12 +10,11 @@ import PulseFilesAppCoordination
 final class ExtractedPresentationAdapterUITests: XCTestCase {
     func testPaneArrangementAdapterInstallsRoutedViews() {
         let root = NSSplitView()
-        let content = NSSplitView()
         let panes = NSSplitView()
         let left = NSView()
         let right = NSView()
         let adapter = PaneArrangementCoordinator(
-            inputs: .init(root: root, content: content, panes: panes, paneView: { $0 == .left ? left : right }, sidebarInstalled: { false }),
+            inputs: .init(root: root, panes: panes, paneView: { $0 == .left ? left : right }),
             persistSidebarWidth: {}
         )
 
@@ -23,8 +22,6 @@ final class ExtractedPresentationAdapterUITests: XCTestCase {
         adapter.apply(.init(singlePane: true, focusedPane: .right))
 
         XCTAssertTrue(root.delegate === adapter)
-        XCTAssertTrue(content.delegate === adapter)
-        XCTAssertTrue(panes.delegate === adapter)
         XCTAssertEqual(panes.arrangedSubviews, [right])
     }
 
