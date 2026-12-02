@@ -77,7 +77,7 @@ package final class NavigationSettingsPageController: SettingsPageControllerBase
     @objc private func chooseRight(_ sender: Any?) { choose { [weak self] in self?.settings.startupRightDirectory = $0; self?.reloadFromSettings(); self?.onChange?() } }
     @objc private func resetLeft(_ sender: Any?) { settings.startupLeftDirectory = nil; reloadFromSettings(); onChange?() }
     @objc private func resetRight(_ sender: Any?) { settings.startupRightDirectory = nil; reloadFromSettings(); onChange?() }
-    @objc private func chooseScratch(_ sender: Any?) { choose { [weak self] url in guard let self else { return }; do { let value = try scratchCleanupService.captureSelection(for: url); settings.scratchDirectory = value.directory; settings.scratchFolderSelection = value; reloadFromSettings(); onChange?() } catch { NSAlert(error: error).runModal() } } }
+    @objc private func chooseScratch(_ sender: Any?) { choose(requireWritable: true) { [weak self] url in guard let self else { return }; do { let value = try scratchCleanupService.captureSelection(for: url); settings.scratchDirectory = value.directory; settings.scratchFolderSelection = value; reloadFromSettings(); onChange?() } catch { NSAlert(error: error).runModal() } } }
     @objc private func openScratch(_ sender: Any?) { guard let url = settings.scratchDirectory, accessPolicy.canAccess(url) else { return }; onOpenScratchDirectory?(url) }
     @objc private func clearScratch(_ sender: Any?) { settings.scratchDirectory = nil; reloadFromSettings(); onChange?() }
     @objc private func cleanScratch(_ sender: Any?) {
@@ -98,9 +98,9 @@ package final class NavigationSettingsPageController: SettingsPageControllerBase
             Task { @MainActor [weak self] in guard let self else { return }; do { let result = try await scratchCleanupService.cleanup(inventory, action: action); onScratchCleanupResult?(result, action == .moveToTrash ? "Move to Trash".localized : "Permanently Delete".localized) } catch { NSAlert(error: error).runModal() } }
         } catch { NSAlert(error: error).runModal() }
     }
-    private func choose(_ completion: @escaping (URL) -> Void) {
+    private func choose(requireWritable: Bool = false, _ completion: @escaping (URL) -> Void) {
         let window = rootView.window
-        folderSelection.selectFolder(for: .init(prompt: "Choose".localized, acceptsExistingAccessibleURL: true, presentingWindow: window)) { result in
+        folderSelection.selectFolder(for: .init(prompt: "Choose".localized, acceptsExistingAccessibleURL: true, requireWritable: requireWritable, presentingWindow: window)) { result in
             switch result { case .success(let url): completion(url); case .failure(let failure): self.folderSelection.presentFailure(failure, in: window) }
         }
     }

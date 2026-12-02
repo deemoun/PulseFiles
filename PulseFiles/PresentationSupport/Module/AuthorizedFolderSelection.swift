@@ -9,13 +9,15 @@ package struct FolderSelectionRequest {
     package let prompt: String
     package let message: String?
     package let initialDirectory: URL?
+    package let requireWritable: Bool
     package let acceptsExistingAccessibleURL: Bool
     package weak var presentingWindow: NSWindow?
 
-    package init(prompt: String, message: String? = nil, initialDirectory: URL? = nil, acceptsExistingAccessibleURL: Bool = true, presentingWindow: NSWindow? = nil) {
+    package init(prompt: String, message: String? = nil, initialDirectory: URL? = nil, acceptsExistingAccessibleURL: Bool = true, requireWritable: Bool = false, presentingWindow: NSWindow? = nil) {
         self.prompt = prompt
         self.message = message
         self.initialDirectory = initialDirectory
+        self.requireWritable = requireWritable
         self.acceptsExistingAccessibleURL = acceptsExistingAccessibleURL
         self.presentingWindow = presentingWindow
     }

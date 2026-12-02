@@ -184,7 +184,7 @@ private final class CompositionFileSystemSpy: FileSystemServicing {
 }
 
 private final class CompositionGrantSpy: FolderAccessGrantProviding {
-    func grantAccess(to directory: URL) throws -> FolderAccessGrant {
+    func grantAccess(to directory: URL, requireWritable: Bool) throws -> FolderAccessGrant {
         FolderAccessGrant(url: directory, bookmarkData: Data())
     }
 }

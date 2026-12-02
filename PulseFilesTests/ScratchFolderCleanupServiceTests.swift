@@ -5,6 +5,7 @@ import Foundation
 import XCTest
 @testable import PulseFiles
 import PulseFilesModels
+import PulseFilesCapabilities
 @testable import PulseFilesServices
 
 final class ScratchFolderCleanupServiceTests: XCTestCase {
@@ -111,19 +112,125 @@ final class ScratchFolderCleanupServiceTests: XCTestCase {
         }
     }
 
+    func testChangedChildAbortsBeforeAnyMutation() async throws {
+        let fixture = try TemporaryDirectoryFixture(named: "ChangedScratch", testCase: self)
+        let root = try fixture.folder("scratch")
+        let child = try fixture.file("scratch/original")
+        let spy = ScratchOperationSpy()
+        let service = makeService(root: fixture.root, operations: spy)
+        for action in [ScratchFolderCleanupAction.moveToTrash, .permanentlyDelete] {
+            let preview = try service.inventory(for: service.captureSelection(for: root))
+            let old = fixture.path(UUID().uuidString)
+            try FileManager.default.moveItem(at: child, to: old)
+            try Data().write(to: child)
+            do {
+                _ = try await service.cleanup(preview, action: action)
+                XCTFail("Replacement accepted")
+            } catch { XCTAssertEqual(error as? ScratchFolderCleanupError, .contentsChanged) }
+        }
+        XCTAssertTrue(spy.trashCalls.isEmpty && spy.deleteCalls.isEmpty)
+    }
+
+    func testNestedAdditionInvalidatesPreview() async throws {
+        let fixture = try TemporaryDirectoryFixture(named: "ChangedNestedScratch", testCase: self)
+        let root = try fixture.folder("scratch")
+        _ = try fixture.folder("scratch/child")
+        let spy = ScratchOperationSpy()
+        let service = makeService(root: fixture.root, operations: spy)
+        let preview = try service.inventory(for: service.captureSelection(for: root))
+        _ = try fixture.file("scratch/child/new.txt")
+        do {
+            _ = try await service.cleanup(preview, action: .moveToTrash)
+            XCTFail("Unexpected cleanup")
+        } catch { XCTAssertEqual(error as? ScratchFolderCleanupError, .contentsChanged) }
+        XCTAssertTrue(spy.trashCalls.isEmpty)
+    }
+
+    func testReviewedPermanentDeleteRemovesChildrenFirstAndPreservesRoot() async throws {
+        let fixture = try TemporaryDirectoryFixture(named: "ReviewedScratch", testCase: self)
+        let root = try fixture.folder("scratch")
+        _ = try fixture.file("scratch/child/file")
+        let policy = SandboxFileAccessPolicy(isEnabled: true, rootURL: fixture.root)
+        let service = ScratchFolderCleanupService(accessPolicy: policy)
+        let preview = try service.inventory(for: service.captureSelection(for: root))
+        let result = try await service.cleanup(preview, action: .permanentlyDelete)
+        XCTAssertTrue(result.succeededCompletely)
+        XCTAssertEqual(result.completedItems.map(\.lastPathComponent), ["file", "child"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+    }
+
+    func testSymlinkReplacementInvalidatesPreviewAndPreservesTarget() async throws {
+        let fixture = try TemporaryDirectoryFixture(named: "ReplacedLink", testCase: self)
+        let root = try fixture.folder("scratch")
+        let child = try fixture.file("scratch/item")
+        let target = try fixture.file("keep")
+        let spy = ScratchOperationSpy()
+        let service = makeService(root: fixture.root, operations: spy)
+        let preview = try service.inventory(for: service.captureSelection(for: root))
+        try FileManager.default.removeItem(at: child)
+        try FileManager.default.createSymbolicLink(at: child, withDestinationURL: target)
+        do {
+            _ = try await service.cleanup(preview, action: .permanentlyDelete)
+            XCTFail("Unexpected cleanup")
+        } catch { XCTAssertEqual(error as? ScratchFolderCleanupError, .contentsChanged) }
+        XCTAssertTrue(spy.deleteCalls.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.path))
+    }
+
+    func testUnreadableSubdirectoryPreventsPreview() throws {
+        let fixture = try TemporaryDirectoryFixture(named: "UnreadableScratch", testCase: self)
+        let root = try fixture.folder("scratch")
+        let hidden = try fixture.folder("scratch/blocked")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: hidden.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: hidden.path) }
+        try XCTSkipIf(FileManager.default.isReadableFile(atPath: hidden.path), "Runner can bypass directory permissions")
+        let spy = ScratchOperationSpy()
+        let service = makeService(root: fixture.root, operations: spy)
+        XCTAssertThrowsError(try service.inventory(for: service.captureSelection(for: root)))
+        XCTAssertTrue(spy.trashCalls.isEmpty && spy.deleteCalls.isEmpty)
+    }
+
+    func testReplacementBetweenTrashCallsReportsPartialResult() async throws {
+        let fixture = try TemporaryDirectoryFixture(named: "ReviewedTrash", testCase: self)
+        let root = try fixture.folder("scratch")
+        let first = try fixture.file("scratch/a")
+        let second = try fixture.file("scratch/b")
+        let manager = RecordingTrashManager()
+        manager.trash = { url in
+            let destination = fixture.path("trashed")
+            try FileManager.default.moveItem(at: url, to: destination)
+            try FileManager.default.moveItem(at: second, to: fixture.path("original-b"))
+            try Data("replacement".utf8).write(to: second)
+            return destination
+        }
+        let policy = SandboxFileAccessPolicy(isEnabled: true, rootURL: fixture.root)
+        let operations = FileOperationService(fileManager: manager as FileManager, accessPolicy: policy)
+        let service = ScratchFolderCleanupService(accessPolicy: policy, fileOperations: operations)
+        let result = try await service.cleanup(service.inventory(for: service.captureSelection(for: root)), action: .moveToTrash)
+        XCTAssertEqual(result.completedItems, [first])
+        XCTAssertEqual(result.failedItems.map(\.url), [second])
+        XCTAssertEqual(result.failedItems.first?.error as? ScratchFolderCleanupError, .contentsChanged)
+        XCTAssertEqual(manager.calls, [first])
+        XCTAssertEqual(try String(contentsOf: second), "replacement")
+    }
+
     private func makeService(root: URL, operations: ScratchOperationSpy = ScratchOperationSpy(), activeRoots: [URL] = []) -> ScratchFolderCleanupService {
         let policy = SandboxFileAccessPolicy(isEnabled: true, rootURL: root)
         return ScratchFolderCleanupService(accessPolicy: policy, fileOperations: operations, activePaneRoots: { activeRoots })
     }
 }
 
-private final class ScratchOperationSpy: FileOperationServicing, @unchecked Sendable {
+private final class ScratchOperationSpy: ScratchInventoryMutating, FileOperationServicing, @unchecked Sendable {
     var trashCalls: [[URL]] = []
     var deleteCalls: [[URL]] = []
     let result: FileOperationResult?
     init(result: FileOperationResult? = nil) { self.result = result }
     func trash(_ urls: [URL], progressHandler: FileOperationProgressHandler?) async throws -> FileOperationResult { trashCalls.append(urls); return result ?? success(urls) }
     func delete(_ urls: [URL], progressHandler: FileOperationProgressHandler?) async throws -> FileOperationResult { deleteCalls.append(urls); return result ?? success(urls) }
+    func cleanReviewed(_ inventory: ScratchFolderInventory, action: ScratchFolderCleanupAction) async throws -> FileOperationResult {
+        if action == .moveToTrash { return try await trash(inventory.deletionURLs, progressHandler: nil) }
+        return try await delete(inventory.deletionURLs, progressHandler: nil)
+    }
     private func success(_ urls: [URL]) -> FileOperationResult { .init(completedItems: urls, skippedItems: [], failedItems: [], wasCancelled: false) }
     func transferCapacityPreflight(for request: FileOperationRequest, isMove: Bool) async throws -> FileTransferCapacityPreflight { .notRequired }
     func copy(_ request: FileOperationRequest, conflictHandler: @escaping FileConflictHandler, progressHandler: FileOperationProgressHandler?) async throws -> FileOperationResult { fatalError() }
@@ -136,4 +243,14 @@ private final class ScratchOperationSpy: FileOperationServicing, @unchecked Send
 
 private extension Array {
     var single: Element? { count == 1 ? first : nil }
+}
+
+private final class RecordingTrashManager: FileManager, @unchecked Sendable {
+    var calls: [URL] = []
+    var trash: ((URL) throws -> URL)?
+    override func trashItem(at url: URL, resultingItemURL: AutoreleasingUnsafeMutablePointer<NSURL?>?) throws {
+        calls.append(url)
+        let action = try XCTUnwrap(trash)
+        resultingItemURL?.pointee = try action(url) as NSURL
+    }
 }

@@ -7,6 +7,7 @@ import PulseFilesModels
 import Foundation
 
 package enum ScratchFolderCleanupError: LocalizedError, Equatable {
+    case contentsChanged
     case notDirectory(URL)
     case inaccessible(URL)
     case unsafeLocation(URL)
@@ -15,6 +16,7 @@ package enum ScratchFolderCleanupError: LocalizedError, Equatable {
 
     package var errorDescription: String? {
         switch self {
+        case .contentsChanged: return "Folder contents changed. Review again.".localized
         case .notDirectory: return "The scratch folder is missing or is not a directory.".localized
         case .inaccessible: return "The scratch folder could not be read.".localized
         case .unsafeLocation: return "That location is too broad to use for scratch-folder cleanup.".localized
@@ -25,6 +27,7 @@ package enum ScratchFolderCleanupError: LocalizedError, Equatable {
 
     package var failureReason: String? {
         switch self {
+        case .contentsChanged: return nil
         case .notDirectory(let url), .inaccessible(let url), .unsafeLocation(let url),
              .symbolicLink(let url), .uncertainTarget(let url):
             return "No contents were changed. Choose the folder again after verifying this path: %@".localized(with: url.path)
@@ -37,14 +40,14 @@ package enum ScratchFolderCleanupError: LocalizedError, Equatable {
 package final class ScratchFolderCleanupService: ScratchFolderCleanupProviding, @unchecked Sendable {
     private let fileManager: FileManager
     private let accessPolicy: SandboxFileAccessPolicy
-    private let fileOperations: FileOperationServicing
+    private let fileOperations: ScratchInventoryMutating
     private let activePaneRoots: () -> [URL]
     private let identity: (URL) -> String?
 
     package init(
         fileManager: FileManager = .default,
         accessPolicy: SandboxFileAccessPolicy = .current,
-        fileOperations: FileOperationServicing? = nil,
+        fileOperations: ScratchInventoryMutating? = nil,
         activePaneRoots: @escaping () -> [URL] = { [] },
         identity: @escaping (URL) -> String? = StagingCleanupService.resourceIdentity
     ) {
@@ -56,48 +59,40 @@ package final class ScratchFolderCleanupService: ScratchFolderCleanupProviding, 
     }
 
     package func captureSelection(for directory: URL) throws -> ScratchFolderSelection {
-        try validateDirectory(directory, expectedSelection: nil)
-        guard let identity = identity(directory) else { throw ScratchFolderCleanupError.uncertainTarget(directory) }
-        return .init(directory: directory.standardizedFileURL, identity: identity, resolvedPath: directory.resolvingSymlinksInPath().standardizedFileURL.path)
+        try accessPolicy.withValidatedAccess(to: directory) {
+            try validateDirectory(directory, expectedSelection: nil)
+            guard let identity = identity(directory) else { throw ScratchFolderCleanupError.uncertainTarget(directory) }
+            return .init(directory: directory.standardizedFileURL, identity: identity,
+                         resolvedPath: directory.resolvingSymlinksInPath().standardizedFileURL.path)
+        }
     }
 
     package func inventory(for selection: ScratchFolderSelection) throws -> ScratchFolderInventory {
-        try validateDirectory(selection.directory, expectedSelection: selection)
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
-        let deletionURLs: [URL]
-        do {
-            deletionURLs = try fileManager.contentsOfDirectory(at: selection.directory, includingPropertiesForKeys: keys, options: [])
-        } catch {
-            throw ScratchFolderCleanupError.inaccessible(selection.directory)
+        try accessPolicy.withValidatedAccess(to: selection.directory) {
+            try validateDirectory(selection.directory, expectedSelection: selection)
+            let snapshot = try ScratchInventorySnapshot.capture(selection.directory)
+            let top = snapshot.identities.keys.filter { !$0.isEmpty && !$0.contains("/") }.sorted()
+            let urls = top.map { selection.directory.appendingPathComponent($0) }
+            for child in urls { try validateDeletionDestination(child, inside: selection.directory) }
+            try validateDirectory(selection.directory, expectedSelection: selection)
+            return .init(selection: selection, deletionURLs: urls, itemCount: snapshot.identities.count - 1,
+                         allocatedByteCount: snapshot.bytes, identities: snapshot.identities)
         }
-
-        var itemCount = 0
-        var allocatedByteCount: Int64 = 0
-        for child in deletionURLs {
-            try validateDeletionDestination(child, inside: selection.directory)
-            itemCount += 1
-            allocatedByteCount += allocatedSize(of: child, itemCount: &itemCount)
-        }
-        return .init(selection: selection, deletionURLs: deletionURLs, itemCount: itemCount, allocatedByteCount: allocatedByteCount)
     }
 
     package func cleanup(_ inventory: ScratchFolderInventory, action: ScratchFolderCleanupAction?) async throws -> FileOperationResult {
         guard let action else {
             return .init(completedItems: [], skippedItems: [], failedItems: [], wasCancelled: true)
         }
-        try validateDirectory(inventory.selection.directory, expectedSelection: inventory.selection)
-        for url in inventory.deletionURLs {
-            try validateDeletionDestination(url, inside: inventory.selection.directory)
-            guard fileManager.fileExists(atPath: url.path) else { throw ScratchFolderCleanupError.uncertainTarget(url) }
-        }
-        guard !inventory.deletionURLs.isEmpty else {
-            return .init(completedItems: [], skippedItems: [], failedItems: [], wasCancelled: false)
-        }
-        switch action {
-        case .moveToTrash:
-            return try await fileOperations.trash(inventory.deletionURLs, progressHandler: nil)
-        case .permanentlyDelete:
-            return try await fileOperations.delete(inventory.deletionURLs, progressHandler: nil)
+        do {
+            let fresh = try self.inventory(for: inventory.selection)
+            guard fresh.identities == inventory.identities else { throw ScratchFolderCleanupError.contentsChanged }
+            if fresh.itemCount == 0 {
+                return .init(completedItems: [], skippedItems: [], failedItems: [], wasCancelled: false)
+            }
+            return try await fileOperations.cleanReviewed(fresh, action: action)
+        } catch is CancellationError {
+            return .init(completedItems: [], skippedItems: [], failedItems: [], wasCancelled: true)
         }
     }
 
@@ -133,20 +128,5 @@ package final class ScratchFolderCleanupService: ScratchFolderCleanupProviding, 
         guard parent.path == directory.standardizedFileURL.path else { throw ScratchFolderCleanupError.uncertainTarget(url) }
         try accessPolicy.validateAccess(to: url)
         try accessPolicy.validateDestinationAccess(to: url)
-    }
-
-    private func allocatedSize(of url: URL, itemCount: inout Int) -> Int64 {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
-        let rootValues = try? url.resourceValues(forKeys: keys)
-        var total = Int64(rootValues?.totalFileAllocatedSize ?? rootValues?.fileAllocatedSize ?? 0)
-        guard rootValues?.isDirectory == true, rootValues?.isSymbolicLink != true,
-              let enumerator = fileManager.enumerator(at: url, includingPropertiesForKeys: Array(keys), options: []) else { return total }
-        for case let child as URL in enumerator {
-            itemCount += 1
-            let values = try? child.resourceValues(forKeys: keys)
-            total += Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
-            if values?.isSymbolicLink == true { enumerator.skipDescendants() }
-        }
-        return total
     }
 }

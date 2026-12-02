@@ -88,7 +88,7 @@ final class CompositionRootTests: XCTestCase {
 }
 
 private final class CompositionRootGrantSpy: FolderAccessGrantProviding {
-    func grantAccess(to directory: URL) throws -> FolderAccessGrant {
+    func grantAccess(to directory: URL, requireWritable: Bool) throws -> FolderAccessGrant {
         FolderAccessGrant(url: directory, bookmarkData: Data())
     }
 }

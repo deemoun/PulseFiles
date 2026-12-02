@@ -437,3 +437,4 @@
 "The replaced item could not be restored safely. Its backup remains at %@. Review it before removing the staging folder." = "The replaced item could not be restored safely. Its backup remains at %@. Review it before removing the staging folder.";
 
 "Log Pane Metrics" = "Log Pane Metrics";
+"Folder contents changed. Review again." = "Folder contents changed. Review again.";

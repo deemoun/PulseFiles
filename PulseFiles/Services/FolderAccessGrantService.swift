@@ -64,24 +64,33 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
     }
 
     @discardableResult
-    package func grantAccess(to directory: URL) throws -> FolderAccessGrant {
+    package func grantAccess(to directory: URL, requireWritable: Bool = false) throws -> FolderAccessGrant {
         var isDirectory = ObjCBool(false)
         guard fileManager.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw CocoaError(.fileNoSuchFile)
         }
         let standardizedDirectory = directory.standardizedFileURL
-        if let existingGrant = grant(containing: standardizedDirectory) {
+        if let resolved = resolvedGrant(containing: standardizedDirectory),
+           let existingGrant = grants.first(where: { normalizedPath($0.url) == normalizedPath(resolved) }),
+           grantStatus(containing: standardizedDirectory, requireWritable: requireWritable,
+                       canRead: fileManager.isReadableFile(atPath:), canWrite: fileManager.isWritableFile(atPath:)) == .available {
             return existingGrant
         }
 
-        let bookmarkData = try resolver.makeBookmarkData(for: standardizedDirectory)
+        let bookmarkData = try resolver.makeBookmarkData(for: directory)
         let grant = FolderAccessGrant(url: standardizedDirectory, bookmarkData: bookmarkData)
-        upsert(grant)
+        let fresh = try resolver.resolveBookmarkData(bookmarkData)
+        guard !fresh.isStale, normalizedPath(fresh.url) == normalizedPath(standardizedDirectory),
+              startSecurityScopedAccess(fresh.url) else { throw CocoaError(.fileReadNoPermission) }
+        defer { stopSecurityScopedAccess(fresh.url) }
+        guard fileManager.isReadableFile(atPath: standardizedDirectory.path) else { throw CocoaError(.fileReadNoPermission) }
+        if requireWritable && !fileManager.isWritableFile(atPath: standardizedDirectory.path) { throw CocoaError(.fileWriteNoPermission) }
+        try upsert(grant, resolvedURL: fresh.url)
         return grant
     }
 
     package func resolveStoredBookmarks() {
-        defer { DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didResolveGrants, object: self) } }
+        defer { notifyGrantChange() }
         resolvedGrants.removeAll()
         staleGrantURLs.removeAll()
         var resolvedStoredGrants: [FolderAccessGrant] = []
@@ -116,13 +125,7 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
             }
         }
 
-        let compactedGrants = compacted(resolvedStoredGrants)
-        if compactedGrants != resolvedStoredGrants {
-            shouldRewriteStoredGrants = true
-        }
-        if shouldRewriteStoredGrants {
-            _ = store(compactedGrants)
-        }
+        if shouldRewriteStoredGrants { _ = store(resolvedStoredGrants) }
     }
 
     /// Refreshes bookmark resolution after folders have moved, become available, or been reauthorized.
@@ -186,36 +189,19 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
         stopAccessing(scope.urls)
     }
 
-    private func upsert(_ grant: FolderAccessGrant) {
+    private func upsert(_ grant: FolderAccessGrant, resolvedURL: URL) throws {
         let path = normalizedPath(grant.url)
         var stored = grants.filter {
             let storedPath = normalizedPath($0.url)
             return storedPath != path && !storedPath.hasPrefix(path + "/")
         }
         stored.append(grant)
-        grants = compacted(stored)
-    }
-
-    private func grant(containing url: URL) -> FolderAccessGrant? {
-        let candidate = normalizedPath(url)
-        return grants.first { grant in
-            let grantPath = normalizedPath(grant.url)
-            return candidate == grantPath || candidate.hasPrefix(grantPath + "/")
-        }
-    }
-
-    private func compacted(_ grants: [FolderAccessGrant]) -> [FolderAccessGrant] {
-        let sorted = grants.sorted {
-            normalizedPath($0.url).count < normalizedPath($1.url).count
-        }
-        return sorted.reduce(into: [FolderAccessGrant]()) { kept, grant in
-            let path = normalizedPath(grant.url)
-            guard kept.contains(where: { existing in
-                let existingPath = normalizedPath(existing.url)
-                return path == existingPath || path.hasPrefix(existingPath + "/")
-            }) == false else { return }
-            kept.append(grant)
-        }
+        guard store(stored) else { throw CocoaError(.fileWriteUnknown) }
+        let retainedPaths = Set(stored.map { normalizedPath($0.url) })
+        resolvedGrants = resolvedGrants.filter { retainedPaths.contains($0.key) }
+        resolvedGrants[path] = resolvedURL
+        staleGrantURLs.removeAll { normalizedPath($0) == path || !retainedPaths.contains(normalizedPath($0)) }
+        notifyGrantChange()
     }
 
     @discardableResult
@@ -247,10 +233,10 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
 
     private func resolvedGrant(containing url: URL) -> URL? {
         let candidate = normalizedPath(url)
-        return resolvedGrants.values.first { grantURL in
+        return resolvedGrants.values.filter { grantURL in
             let grantPath = normalizedPath(grantURL)
             return candidate == grantPath || candidate.hasPrefix(grantPath + "/")
-        }
+        }.max { normalizedPath($0).count < normalizedPath($1).count }
     }
 
     private func storedGrant(containing url: URL) -> FolderAccessGrant? {
@@ -259,6 +245,10 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
             let grantPath = normalizedPath(grant.url)
             return candidate == grantPath || candidate.hasPrefix(grantPath + "/")
         }
+    }
+
+    private func notifyGrantChange() {
+        DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didResolveGrants, object: self) }
     }
 
     private func normalizedPath(_ url: URL) -> String {

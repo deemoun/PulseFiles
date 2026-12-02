@@ -51,9 +51,18 @@ final class AuthorizedFolderSelectionCoordinator: AuthorizedFolderSelecting {
 
     func resolve(selectedURL: URL, for request: Request) -> Resolution {
         let normalizedURL = selectedURL.standardizedFileURL
+        func validateSelection() throws {
+            try accessPolicy.validateAccess(to: normalizedURL)
+            if request.requireWritable {
+                try accessPolicy.validateDestinationAccess(to: normalizedURL.appendingPathComponent(".pulsefiles-access-check"))
+                try accessPolicy.withValidatedAccess(to: normalizedURL) {
+                    guard FileManager.default.isWritableFile(atPath: normalizedURL.path) else { throw CocoaError(.fileWriteNoPermission) }
+                }
+            }
+        }
         if request.acceptsExistingAccessibleURL {
             do {
-                try accessPolicy.validateAccess(to: normalizedURL)
+                try validateSelection()
                 return .success(normalizedURL)
             } catch {
                 // A selection that is not already accessible may still become
@@ -61,15 +70,14 @@ final class AuthorizedFolderSelectionCoordinator: AuthorizedFolderSelecting {
             }
         }
 
-        let grantedURL: URL
         do {
-            grantedURL = try grantService.grantAccess(to: normalizedURL).url.standardizedFileURL
+            _ = try grantService.grantAccess(to: selectedURL, requireWritable: request.requireWritable)
         } catch {
             return .failure(.grant(error))
         }
         do {
-            try accessPolicy.validateAccess(to: grantedURL)
-            return .success(grantedURL)
+            try validateSelection()
+            return .success(normalizedURL)
         } catch {
             return .failure(.rejected(error))
         }

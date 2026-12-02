@@ -3,6 +3,7 @@
 
 import PulseFilesUtilities
 import PulseFilesModels
+import PulseFilesCapabilities
 import Foundation
 #if os(macOS)
 import Darwin
@@ -450,16 +451,21 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
     }
 
     package func trash(_ urls: [URL], progressHandler: FileOperationProgressHandler? = nil) async throws -> FileOperationResult {
+        try await trash(urls, progressHandler: progressHandler, beforeTrash: nil)
+    }
+
+    private func trash(_ urls: [URL], progressHandler: FileOperationProgressHandler?,
+                       beforeTrash: ((URL) throws -> Void)?) async throws -> FileOperationResult {
         DiagnosticLogger.log(.info, category: "FileOperation", "Trash operation starting: itemCount=\(urls.count)")
         try await prepareCloudPlaceholders(for: urls, progressHandler: progressHandler)
         do { try preflightValidator.preflightDelete(urls) } catch { logPreflightFailure(operation: "trash", error: error); throw error }
         var trashedItems: [FileOperationRecovery.Item] = []
         let result = await accessPolicy.withAccess(to: urls) {
-            await performDelete(urls, progressHandler: progressHandler) { fileManager, url in
+            await performDelete(urls, progressHandler: progressHandler, stopOnFailure: beforeTrash != nil) { fileManager, url in
                 #if os(macOS)
                 // NSFileManager has no trashat equivalent. Pin and verify the
                 // parent and final component before invoking its platform trash API.
-                try descriptorOperator.verifyExistingItem(url)
+                if let beforeTrash { try beforeTrash(url) } else { try descriptorOperator.verifyExistingItem(url) }
                 var resultingURL: NSURL?
                 try fileManager.trashItem(at: url, resultingItemURL: &resultingURL)
                 guard let resultingURL else { throw FileOperationError.undoUnavailable }
@@ -495,6 +501,7 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
     private func performDelete(
         _ urls: [URL],
         progressHandler: FileOperationProgressHandler?,
+        stopOnFailure: Bool = false,
         operation: (FileOperationFileManaging, URL) throws -> Void
     ) async -> FileOperationResult {
         await FileOperationTrashDeleteExecutor(fileManager: fileManager).execute(
@@ -504,7 +511,7 @@ package final class FileOperationService: FileOperationServicing, FileOperationA
                 try preflightValidator.validateAvailableSource(url)
                 try preflightValidator.validateWritableMutationTarget(url.deletingLastPathComponent())
             },
-            shouldStopAfterError: isUnavailableVolumeError,
+            shouldStopAfterError: { stopOnFailure || self.isUnavailableVolumeError($0) },
             operation: operation
         )
     }
@@ -581,6 +588,68 @@ private extension FileConflictResolution {
         case .applyToRemainingReplace: return "replace (remaining)"
         case .applyToRemainingSkip: return "skip (remaining)"
         case .applyToRemainingKeepBoth: return "keepBoth (remaining)"
+        }
+    }
+}
+
+extension FileOperationService: ScratchInventoryMutating {
+    package func cleanReviewed(_ inventory: ScratchFolderInventory, action: ScratchFolderCleanupAction) async throws -> FileOperationResult {
+        let root = inventory.selection.directory
+        return try await accessPolicy.withAccess(to: [root]) {
+            try accessPolicy.validateAccess(to: root)
+            guard try ScratchInventorySnapshot.capture(root).identities == inventory.identities else {
+                throw ScratchFolderCleanupError.contentsChanged
+            }
+            if action == .moveToTrash {
+                let groups = Dictionary(grouping: inventory.identities.keys.filter { !$0.isEmpty }) {
+                    String($0.prefix { $0 != "/" })
+                }
+                let top = groups.keys.sorted().map { root.appendingPathComponent($0) }
+                return try await trash(top, progressHandler: nil) { url in
+                    let prefix = url.lastPathComponent
+                    let subtree = try ScratchInventorySnapshot.capture(url)
+                    guard subtree.identities.count == groups[prefix]?.count,
+                          subtree.identities.allSatisfy({ inventory.identities[$0.key.isEmpty ? prefix : prefix + "/" + $0.key] == $0.value }) else {
+                        throw ScratchFolderCleanupError.contentsChanged
+                    }
+                    try self.verifyScratchRoot(inventory)
+                }
+            }
+            let paths = inventory.identities.keys.filter { !$0.isEmpty }.sorted(by: >)
+            let urls = paths.map { root.appendingPathComponent($0) }
+            for url in urls {
+                try Task.checkCancellation()
+                try preflightValidator.preflightDelete([url])
+            }
+            return await performDelete(urls, progressHandler: nil, stopOnFailure: true) { _, url in
+                try self.verifyScratchRoot(inventory)
+                let relative = String(url.path.dropFirst(root.path.count + 1))
+                let parentKey = relative.split(separator: "/").dropLast().joined(separator: "/")
+                let parent = try OpenDirectoryCapability(directory: url.deletingLastPathComponent())
+                defer { parent.close() }
+                var parentInfo = stat()
+                let name = url.lastPathComponent
+                let child = try ScratchInventorySnapshot.status(parent: parent.fileDescriptor, name: name)
+                guard fstat(parent.fileDescriptor, &parentInfo) == 0,
+                      ScratchInventorySnapshot.identity(parentInfo) == inventory.identities[parentKey],
+                      ScratchInventorySnapshot.identity(child) == inventory.identities[relative] else {
+                    throw ScratchFolderCleanupError.contentsChanged
+                }
+                let flags = child.st_mode & S_IFMT == S_IFDIR ? AT_REMOVEDIR : 0
+                guard unlinkat(parent.fileDescriptor, name, flags) == 0 else {
+                    if errno == ENOTEMPTY { throw ScratchFolderCleanupError.contentsChanged }
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+            }
+        }
+    }
+
+    private func verifyScratchRoot(_ inventory: ScratchFolderInventory) throws {
+        let root = try OpenDirectoryCapability(directory: inventory.selection.directory)
+        defer { root.close() }
+        var info = stat()
+        guard fstat(root.fileDescriptor, &info) == 0, ScratchInventorySnapshot.identity(info) == inventory.identities[""] else {
+            throw ScratchFolderCleanupError.contentsChanged
         }
     }
 }

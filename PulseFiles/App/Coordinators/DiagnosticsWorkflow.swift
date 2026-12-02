@@ -41,6 +41,7 @@ final class DiagnosticsWorkflow {
             prompt: "Export".localized,
             message: "Choose a folder for a local support bundle. Review it before attaching it to a support request.".localized,
             acceptsExistingAccessibleURL: true,
+            requireWritable: true,
             presentingWindow: window
         )
         folderSelection.selectFolder(for: request) { [weak self] result in

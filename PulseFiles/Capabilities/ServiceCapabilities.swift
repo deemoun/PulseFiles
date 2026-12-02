@@ -77,11 +77,12 @@ package protocol FolderAccessBookmarkResolving {
 }
 package protocol FolderAccessGrantProviding: AnyObject {
     var grants: [FolderAccessGrant] { get set }
-    func grantAccess(to directory: URL) throws -> FolderAccessGrant
+    func grantAccess(to directory: URL, requireWritable: Bool) throws -> FolderAccessGrant
     func refreshResolvedGrants()
     @discardableResult func removeGrant(for directory: URL) -> Bool
 }
 package extension FolderAccessGrantProviding {
+    @discardableResult func grantAccess(to directory: URL) throws -> FolderAccessGrant { try grantAccess(to: directory, requireWritable: false) }
     var grants: [FolderAccessGrant] { get { [] } set {} }
     func refreshResolvedGrants() {}
     @discardableResult func removeGrant(for directory: URL) -> Bool { false }
@@ -125,8 +126,9 @@ package struct ScratchFolderSelection: Equatable, Sendable {
     package init(directory: URL, identity: String, resolvedPath: String) { self.directory = directory; self.identity = identity; self.resolvedPath = resolvedPath }
 }
 package struct ScratchFolderInventory: Sendable {
+    package let identities: [String: String]
     package let selection: ScratchFolderSelection; package let deletionURLs: [URL]; package let itemCount: Int; package let allocatedByteCount: Int64
-    package init(selection: ScratchFolderSelection, deletionURLs: [URL], itemCount: Int, allocatedByteCount: Int64) { self.selection = selection; self.deletionURLs = deletionURLs; self.itemCount = itemCount; self.allocatedByteCount = allocatedByteCount }
+    package init(selection: ScratchFolderSelection, deletionURLs: [URL], itemCount: Int, allocatedByteCount: Int64, identities: [String: String] = [:]) { self.identities = identities; self.selection = selection; self.deletionURLs = deletionURLs; self.itemCount = itemCount; self.allocatedByteCount = allocatedByteCount }
 }
 package protocol ScratchFolderCleanupProviding: Sendable {
     func captureSelection(for directory: URL) throws -> ScratchFolderSelection

@@ -539,3 +539,9 @@ when an item is missing, replaced, or cannot be restored.
 ## Pane rendering diagnostics
 
 Launch PulseFiles with `PULSEFILES_PANE_METRICS=1` and choose **Log Pane Metrics** from a pane’s context menu. The diagnostic log records cumulative parent-row display checks, cell allocations and reuses, directory enumerations, and enumeration time for that pane. Compare two snapshots around a scroll or a directory change. To run the 10,000-entry in-memory rendering fixture, use `PULSEFILES_PANE_METRICS=1 PULSEFILES_SCROLL_BENCHMARK=1 swift test --filter PaneScrollingTests`. Its opening time covers sorting and presenting synthetic metadata. Disk enumeration time is measured separately in the live pane counters.
+
+## Scratch cleanup and folder reauthorization
+
+A scratch preview records every relative entry name, type, and filesystem identity, including the selected directory. An incomplete inventory prevents confirmation. Cleanup compares a fresh inventory with the preview and stops on a mismatch. Permanent deletion checks entries again and unlinks children before removing empty directories. Trash checks each reviewed subtree before the native Trash call. Concurrent writers can still change a name between the last identity check and the operating system call, or add content while macOS moves a directory to Trash. For a quiescent preview, pause writers to that directory. A partial result identifies the items already processed.
+
+The folder picker returns the directory selected by the user. Existing bookmarks are reused when they provide the requested read or write access. Reselecting a child of an unavailable bookmarked directory repairs access to that child. Bookmark persistence uses the existing format.

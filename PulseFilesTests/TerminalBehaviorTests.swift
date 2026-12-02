@@ -332,20 +332,24 @@ final class TerminalBehaviorTests: XCTestCase {
     func testTerminalCommandUsesGrantedWorkingDirectoryOutsideSandboxRoot() throws {
         let grantDefaults = try IsolatedDefaultsFixture(prefix: "TerminalBehaviorGrantTests", testCase: self)
         defer { grantDefaults.cleanup() }
-        let grantService = FolderAccessGrantService(defaults: grantDefaults.defaults, resolver: TerminalBehaviorFakeBookmarkResolver())
+        let grantService = FolderAccessGrantService(defaults: grantDefaults.defaults, resolver: TerminalBehaviorFakeBookmarkResolver(), startSecurityScopedAccess: { _ in true }, stopSecurityScopedAccess: { _ in })
         try grantService.grantAccess(to: sandboxFixture.externalDirectory)
         let policy = SandboxFileAccessPolicy(isEnabled: true, rootURL: sandboxFixture.root, grantService: grantService)
         let process = FakeTerminalProcess()
         let controller = TerminalViewController(terminalService: TerminalService(), processFactory: { process }, accessPolicy: policy)
         controller.isShellInteractionAllowedProvider = { true }
-        controller.suggestedWorkingDirectory = sandboxFixture.externalDirectory
+        let child = try sandboxFixture.temporaryDirectory.folder("External/Selected")
+        let picker = AuthorizedFolderSelectionCoordinator(accessPolicy: policy, grantService: grantService)
+        let selection = try picker.resolve(selectedURL: child, for: .init(prompt: "Choose", acceptsExistingAccessibleURL: false)).get()
+        XCTAssertEqual(selection, child)
+        controller.suggestedWorkingDirectory = selection
         controller.loadView()
         controller.viewDidLoad()
 
         controller.runCommandForTesting("pwd")
 
         XCTAssertTrue(process.didRun)
-        XCTAssertEqual(process.currentDirectoryURL, sandboxFixture.externalDirectory)
+        XCTAssertEqual(process.currentDirectoryURL, child)
     }
 
     @MainActor
