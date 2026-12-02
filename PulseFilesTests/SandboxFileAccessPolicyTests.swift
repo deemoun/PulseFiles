@@ -164,6 +164,13 @@ final class SandboxFileAccessPolicyTests: XCTestCase {
 
         XCTAssertFalse(policy.grantSelectedFolder(unrelated, for: fixture.externalDirectory))
         XCTAssertFalse(policy.canAccess(fixture.externalDirectory))
+        XCTAssertTrue(grantService.grants.isEmpty)
+
+        try grantService.grantAccess(to: fixture.root.deletingLastPathComponent())
+        let before = grantService.grants
+        XCTAssertTrue(policy.canAccess(fixture.externalDirectory))
+        XCTAssertFalse(policy.grantSelectedFolder(unrelated, for: fixture.externalDirectory))
+        XCTAssertEqual(grantService.grants, before)
     }
 
     func testSiblingPathsWithSimilarPrefixesAreRejected() throws {

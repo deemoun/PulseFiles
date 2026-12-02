@@ -100,13 +100,17 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
             do {
                 let resolved = try resolver.resolveBookmarkData(grant.bookmarkData)
                 let standardized = resolved.url.standardizedFileURL
+                var scopedURL = resolved.url
                 var resolvedGrant = FolderAccessGrant(url: standardized, bookmarkData: grant.bookmarkData)
                 if resolved.isStale {
                     do {
-                        resolvedGrant = FolderAccessGrant(
-                            url: standardized,
-                            bookmarkData: try resolver.makeBookmarkData(for: standardized)
-                        )
+                        let data = try resolver.makeBookmarkData(for: resolved.url)
+                        let renewed = try resolver.resolveBookmarkData(data)
+                        guard !renewed.isStale, normalizedPath(renewed.url) == normalizedPath(standardized) else {
+                            throw CocoaError(.fileReadCorruptFile)
+                        }
+                        scopedURL = renewed.url
+                        resolvedGrant = FolderAccessGrant(url: standardized, bookmarkData: data)
                         shouldRewriteStoredGrants = true
                     } catch {
                         staleGrantURLs.append(standardized)
@@ -114,7 +118,7 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
                         continue
                     }
                 }
-                resolvedGrants[normalizedPath(standardized)] = standardized
+                resolvedGrants[normalizedPath(standardized)] = scopedURL
                 if resolvedGrant.url != grant.url.standardizedFileURL {
                     shouldRewriteStoredGrants = true
                 }
@@ -191,10 +195,7 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
 
     private func upsert(_ grant: FolderAccessGrant, resolvedURL: URL) throws {
         let path = normalizedPath(grant.url)
-        var stored = grants.filter {
-            let storedPath = normalizedPath($0.url)
-            return storedPath != path && !storedPath.hasPrefix(path + "/")
-        }
+        var stored = grants.filter { normalizedPath($0.url) != path }
         stored.append(grant)
         guard store(stored) else { throw CocoaError(.fileWriteUnknown) }
         let retainedPaths = Set(stored.map { normalizedPath($0.url) })

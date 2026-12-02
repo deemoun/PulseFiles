@@ -178,7 +178,8 @@ package final class SandboxFileAccessPolicy: BrowseAccessPolicy, OperationScopeA
     /// containment and post-grant validation are testable.
     @discardableResult
     package func grantSelectedFolder(_ selectedFolder: URL, for requestedDirectory: URL) -> Bool {
-        guard selectedFolder.isFileURL, requestedDirectory.isFileURL else { return false }
+        guard selectedFolder.isFileURL, requestedDirectory.isFileURL,
+              contains(requestedDirectory, within: selectedFolder) else { return false }
         do {
             let grant = try grantService.grantAccess(to: selectedFolder)
             guard contains(requestedDirectory, within: grant.url), canAccess(requestedDirectory) else {

@@ -70,7 +70,7 @@ final class FolderAccessGrantServiceTests: XCTestCase {
 
     func testStaleBookmarksAreRewrittenWhenResolutionCanCreateFreshBookmark() throws {
         let grantedFolder = try temporaryDirectory.folder("RefreshableStale")
-        let resolver = FakeFolderAccessBookmarkResolver(stalePaths: [grantedFolder.path])
+        let resolver = RenewalResolver(original: grantedFolder, replacement: grantedFolder, stillStale: false)
         let service = FolderAccessGrantService(defaults: fixture.defaults, resolver: FakeFolderAccessBookmarkResolver(), startSecurityScopedAccess: { _ in true }, stopSecurityScopedAccess: { _ in })
         try service.grantAccess(to: grantedFolder)
 
@@ -78,6 +78,21 @@ final class FolderAccessGrantServiceTests: XCTestCase {
 
         XCTAssertTrue(reloaded.staleGrantURLs.isEmpty)
         XCTAssertTrue(reloaded.hasGrant(containing: grantedFolder))
+    }
+
+    func testInvalidRenewalKeepsOriginalBookmark() throws {
+        let folder = try temporaryDirectory.folder("Original")
+        let other = try temporaryDirectory.folder("Other")
+        let original = FolderAccessGrant(url: folder, bookmarkData: Data(folder.path.utf8))
+        for (replacement, stale) in [(folder, true), (other, false)] {
+            let resolver = RenewalResolver(original: folder, replacement: replacement, stillStale: stale)
+            let service = FolderAccessGrantService(defaults: fixture.defaults, resolver: resolver)
+            service.grants = [original]
+            XCTAssertEqual(service.grants, [original])
+            XCTAssertEqual(service.staleGrantURLs.map(\.path), [folder.path])
+            XCTAssertFalse(service.hasGrant(containing: folder))
+            XCTAssertFalse(service.hasGrant(containing: other))
+        }
     }
 
     func testGrantAccessReusesExistingAncestorGrantForDescendant() throws {
@@ -221,7 +236,7 @@ final class FolderAccessGrantServiceTests: XCTestCase {
         XCTAssertEqual(service.grants, before)
     }
 
-    func testGrantAccessCompactsDescendantGrantsWhenParentIsGranted() throws {
+    func testIndependentChildWriteScopeSurvivesParentGrantAndReload() throws {
         let parent = try temporaryDirectory.folder("CompactParent")
         let child = try temporaryDirectory.folder("CompactParent/Child")
         let service = FolderAccessGrantService(defaults: fixture.defaults, resolver: FakeFolderAccessBookmarkResolver(), startSecurityScopedAccess: { _ in true }, stopSecurityScopedAccess: { _ in })
@@ -229,8 +244,13 @@ final class FolderAccessGrantServiceTests: XCTestCase {
 
         try service.grantAccess(to: parent)
 
-        XCTAssertEqual(service.grants.map { $0.url.path }, [parent.path])
-        XCTAssertTrue(service.hasGrant(containing: child))
+        XCTAssertEqual(service.grants.map { $0.url.path }, [child.path, parent.path])
+        var active: URL?
+        let reloaded = FolderAccessGrantService(defaults: fixture.defaults, resolver: FakeFolderAccessBookmarkResolver(),
+            startSecurityScopedAccess: { active = $0; return true }, stopSecurityScopedAccess: { _ in active = nil })
+        XCTAssertEqual(reloaded.grantStatus(containing: child, requireWritable: true,
+            canRead: { _ in true }, canWrite: { _ in active?.path == child.path }), .available)
+        XCTAssertNil(active)
     }
 
     func testRemoveGrantDeletesPersistedAndResolvedCapability() throws {
@@ -264,6 +284,18 @@ final class FolderAccessGrantServiceTests: XCTestCase {
         settings.folderAccessGrants = [FolderAccessGrant(url: grantedFolder, bookmarkData: data)]
 
         XCTAssertEqual(SettingsService.testing(defaults: fixture.defaults).folderAccessGrants, [FolderAccessGrant(url: grantedFolder, bookmarkData: data)])
+    }
+}
+
+private struct RenewalResolver: FolderAccessBookmarkResolving {
+    let original: URL
+    let replacement: URL
+    let stillStale: Bool
+
+    func makeBookmarkData(for url: URL) throws -> Data { Data("replacement".utf8) }
+
+    func resolveBookmarkData(_ data: Data) throws -> (url: URL, isStale: Bool) {
+        data == Data("replacement".utf8) ? (replacement, stillStale) : (original, true)
     }
 }
 

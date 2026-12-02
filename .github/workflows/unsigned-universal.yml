@@ -35,7 +35,7 @@ jobs:
       - name: Run core smoke tests
         env:
           PULSEFILES_PANE_METRICS: "1"
-        run: swift test --filter 'NavigationHistoryTests|testVisibleIndex|testMonitorRefreshOnlyRedraws|PTYTerminalProcessTests|testDeferredTerminal|PaneScrollingTests|ScratchFolderCleanupServiceTests|FolderAccessGrantServiceTests|AuthorizedFolderSelectionCoordinatorTests|testTerminalCommandUsesGrantedWorkingDirectoryOutsideSandboxRoot'
+        run: swift test --filter 'NavigationHistoryTests|testVisibleIndex|testMonitorRefreshOnlyRedraws|PTYTerminalProcessTests|testDeferredTerminal|PaneScrollingTests|ScratchFolderCleanupServiceTests|FolderAccessGrantServiceTests|testUnrelatedFolderSelectionDoesNotAuthorizeRequestedDirectory|AuthorizedFolderSelectionCoordinatorTests|testTerminalCommandUsesGrantedWorkingDirectoryOutsideSandboxRoot'
 
       - name: Package universal app
         env:
