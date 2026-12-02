@@ -31,7 +31,11 @@ jobs:
           bin=$(swift build "${args[@]}" --show-bin-path)
           lipo -create "$executable" "$bin/PulseFiles" -output "$RUNNER_TEMP/PulseFiles"
           install -m 755 "$RUNNER_TEMP/PulseFiles" "$executable"
-          lipo -verify_arch x86_64 arm64 "$executable"
+          archs=$(lipo -archs "$executable")
+          case "$archs" in
+            "x86_64 arm64"|"arm64 x86_64") echo "Verified universal executable: $archs" ;;
+            *) echo "Unexpected executable architectures: $archs" >&2; exit 1 ;;
+          esac
           mkdir -p artifacts/draft
           archive=PulseFiles-macOS-universal-unsigned.zip
           ditto -c -k --keepParent "$app" "artifacts/draft/$archive"
