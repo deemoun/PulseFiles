@@ -17,7 +17,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Run core smoke tests
-        run: swift test --filter 'NavigationHistoryTests|testVisibleIndex|testMonitorRefreshOnlyRedraws|PTYTerminalProcessTests|testDeferredTerminal'
+        env:
+          PULSEFILES_PANE_METRICS: "1"
+        run: swift test --filter 'NavigationHistoryTests|testVisibleIndex|testMonitorRefreshOnlyRedraws|PTYTerminalProcessTests|testDeferredTerminal|PaneScrollingTests'
 
       - name: Package universal app
         run: |

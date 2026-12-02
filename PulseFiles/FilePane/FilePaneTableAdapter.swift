@@ -76,7 +76,9 @@ extension FilePaneViewController: NSTableViewDataSource, NSTableViewDelegate {
     }
 
     package func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-        let rowView = FileTableRowView()
+        let identifier = NSUserInterfaceItemIdentifier("PulseFiles.row")
+        let rowView = tableView.makeView(withIdentifier: identifier, owner: self) as? FileTableRowView ?? FileTableRowView()
+        rowView.identifier = identifier
         rowView.drawsActiveSelection = isPaneActive
         rowView.drawsKeyboardFocus = self.row(for: focusedDestination) == row
         return rowView
@@ -88,46 +90,46 @@ extension FilePaneViewController: NSTableViewDataSource, NSTableViewDelegate {
             return parentCell(for: identifier)
         }
         guard let item = item(forRow: row) else { return nil }
-        let cell = NSTableCellView()
+        let nameColumn = identifier == "name"
+        let layout = nameColumn ? (presentationMode == .gallery ? "gallery" : "name") : "metadata-\(metadataColumnContentInset)"
+        let reuseID = NSUserInterfaceItemIdentifier("PulseFiles.\(identifier).\(layout)")
+        let recycled = tableView.makeView(withIdentifier: reuseID, owner: self) as? NSTableCellView
+        let cell = recycled ?? makeItemCell(identifier: identifier)
+        cell.identifier = reuseID
+        recordCellReuse(recycled != nil)
         cell.alphaValue = isDimmed(item) ? 0.45 : 1
-        let text: NSTextField
-        if identifier == "name" {
-            let renameTextField = InlineRenameTextField(string: item.filename)
-            renameTextField.itemURL = item.url
-            renameTextField.sessionGeneration = inlineRenameSession.generation(for: item.url)
-            inlineRenameCoordinator.configure(renameTextField, itemURL: item.url, generation: inlineRenameSession.generation(for: item.url))
-            text = renameTextField
+        if let text = cell.textField as? InlineRenameTextField, let image = cell.imageView as? GalleryImageView {
+            inlineRenameCoordinator.configure(text, itemURL: item.url, generation: inlineRenameSession.generation(for: item.url))
+            let title = NSMutableAttributedString(string: item.filename)
+            if viewModel.quickSearchPresentation == .showAllAndHighlightMatches, let match = viewModel.match(for: item) {
+                for range in match.ranges {
+                    title.addAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.45), range: NSRange(range, in: item.filename))
+                }
+            }
+            text.attributedStringValue = title
+            text.textColor = FileTypeColorPalette.textColor(for: item, isSelected: tableView.isRowSelected(row),
+                isActivePane: isPaneActive, appearance: view.effectiveAppearance)
+            image.representedURL = item.url
+            image.image = FileIconProvider.shared.image(for: item.iconKey)
+            if presentationMode == .gallery { loadThumbnail(for: item, into: image) }
         } else {
-            text = NSTextField(labelWithString: string(for: item, column: identifier))
+            cell.textField?.stringValue = string(for: item, column: identifier)
         }
+        return cell
+    }
+
+    private func makeItemCell(identifier: String) -> NSTableCellView {
+        let cell = NSTableCellView()
+        let text: NSTextField = identifier == "name" ? InlineRenameTextField(string: "") : NSTextField(labelWithString: "")
         text.isEditable = identifier == "name"
         text.isBordered = false
         text.drawsBackground = false
         text.lineBreakMode = .byTruncatingMiddle
-        if identifier == "name" {
-            if viewModel.quickSearchPresentation == .showAllAndHighlightMatches,
-               let match = viewModel.match(for: item), !match.ranges.isEmpty {
-                let attributed = NSMutableAttributedString(string: item.filename)
-                for range in match.ranges {
-                    attributed.addAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.45), range: NSRange(range, in: item.filename))
-                }
-                text.attributedStringValue = attributed
-            }
-            text.textColor = FileTypeColorPalette.textColor(
-                for: item,
-                isSelected: tableView.isRowSelected(row),
-                isActivePane: isPaneActive,
-                appearance: view.effectiveAppearance
-            )
-        } else {
-            text.textColor = NSColor.labelColor
-        }
         text.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(text)
 
         if identifier == "name" {
-            let imageView = GalleryImageView(image: FileIconProvider.shared.image(for: item.iconKey))
-            imageView.representedURL = item.url
+            let imageView = GalleryImageView(frame: .zero)
             imageView.imageScaling = .scaleProportionallyDown
             imageView.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(imageView)
@@ -141,7 +143,6 @@ extension FilePaneViewController: NSTableViewDataSource, NSTableViewDelegate {
                 text.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
             ])
             cell.imageView = imageView
-            if presentationMode == .gallery { loadThumbnail(for: item, into: imageView) }
         } else {
             text.alignment = identifier == "size" ? .right : .left
             let inset = metadataColumnContentInset
@@ -391,7 +392,14 @@ extension FilePaneViewController: NSTableViewDataSource, NSTableViewDelegate {
     }
 
     private func parentCell(for identifier: String) -> NSView {
+        let reuseID = NSUserInterfaceItemIdentifier("PulseFiles.parent.\(identifier).\(metadataColumnContentInset)")
+        if let cell = tableView.makeView(withIdentifier: reuseID, owner: self) as? NSTableCellView {
+            recordCellReuse(true)
+            return cell
+        }
+        recordCellReuse(false)
         let cell = NSTableCellView()
+        cell.identifier = reuseID
         let text = NSTextField(labelWithString: identifier == "name" ? ".." : "--")
         text.textColor = NSColor.secondaryLabelColor
         text.translatesAutoresizingMaskIntoConstraints = false

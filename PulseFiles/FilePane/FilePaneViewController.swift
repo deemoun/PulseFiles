@@ -153,8 +153,21 @@ package final class FilePaneViewController: NSViewController {
         parentURL != viewModel.currentDirectory && viewModel.canNavigate(to: parentURL)
     }
 
-    package var canShowParentRow: Bool {
-        viewModel.searchQuery.isEmpty && canNavigateToParent
+    private(set) var canShowParentRow = false
+
+    private func parentRowVisibility() -> Bool {
+        guard viewModel.searchQuery.isEmpty, parentURL != currentDirectory else { return false }
+        viewModel.renderingMetrics?.parentChecks += 1
+        return viewModel.canNavigate(to: parentURL)
+    }
+
+    @objc private func refreshParentAccess() {
+        if canShowParentRow != parentRowVisibility() { requestTableReload() }
+    }
+
+    func recordCellReuse(_ reused: Bool) {
+        guard let metrics = viewModel.renderingMetrics else { return }
+        if reused { metrics.reuses += 1 } else { metrics.allocations += 1 }
     }
 
     package var realRowOffset: Int { canShowParentRow ? 1 : 0 }
@@ -178,6 +191,9 @@ package final class FilePaneViewController: NSViewController {
         buildHeader()
         buildTable()
         buildLayout()
+        for name in [NSApplication.didBecomeActiveNotification, FolderAccessGrantService.didResolveGrants] {
+            NotificationCenter.default.addObserver(self, selector: #selector(refreshParentAccess), name: name, object: nil)
+        }
         bindViewModel()
         let initialMode = presentationMode
         presentationMode = .list
@@ -717,6 +733,7 @@ package final class FilePaneViewController: NSViewController {
         // NSTableView otherwise preserves row indexes across reloads, which can
         // silently attach marks to different URLs after sorting or navigation.
         tableView.deselectAll(nil)
+        canShowParentRow = parentRowVisibility()
         tableView.reloadData()
         if syntheticFocusedDestination == .parent, !canShowParentRow {
             syntheticFocusedDestination = nil
@@ -1034,11 +1051,20 @@ extension FilePaneViewController: FileTableViewActionDelegate {
         if row >= 0, !tableView.selectedRowIndexes.contains(row) {
             tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
-        if isParentRow(row) { return contextMenuProvider.menu(for: .parent) }
-        if let item = item(forRow: row) {
-            return contextMenuProvider.menu(for: .item(item, hasOppositePane: hasOppositePane))
+        let context: FilePaneContextMenuProvider.Context
+        if isParentRow(row) { context = .parent }
+        else if let item = item(forRow: row) { context = .item(item, hasOppositePane: hasOppositePane) }
+        else { context = .background(showsHiddenFiles: viewModel.showsHiddenFiles) }
+        let menu = contextMenuProvider.menu(for: context)
+        if viewModel.renderingMetrics != nil {
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Log Pane Metrics".localized, action: #selector(logPaneMetrics), keyEquivalent: "").target = self
         }
-        return contextMenuProvider.menu(for: .background(showsHiddenFiles: viewModel.showsHiddenFiles))
+        return menu
     }
 
+    @objc private func logPaneMetrics() {
+        guard let metrics = viewModel.renderingMetrics else { return }
+        DiagnosticLogger.log(.info, category: "Pane Metrics", "pane=\(paneID) parentChecks=\(metrics.parentChecks) cellsAllocated=\(metrics.allocations) cellsReused=\(metrics.reuses) scans=\(metrics.enumerations) scanSeconds=\(metrics.enumerationSeconds)")
+    }
 }

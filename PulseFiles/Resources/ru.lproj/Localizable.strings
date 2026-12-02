@@ -435,3 +435,5 @@
 "Use Finder to manage %@, or select its original item. PulseFiles did not change the alias or its target." = "Используйте Finder для управления %@ или выберите исходный объект. PulseFiles не изменил псевдоним или его цель.";
 
 "The replaced item could not be restored safely. Its backup remains at %@. Review it before removing the staging folder." = "Не удалось безопасно восстановить заменённый объект. Его резервная копия находится в %@. Проверьте её перед удалением временной папки.";
+
+"Log Pane Metrics" = "Записать показатели панели";

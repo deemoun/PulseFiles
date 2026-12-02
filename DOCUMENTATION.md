@@ -535,3 +535,7 @@ Batch rename rollback evacuates published names into owned staging before restor
 original names, so rename cycles remain recoverable after partial publication.
 It checks captured identities during recovery and preserves staging with warnings
 when an item is missing, replaced, or cannot be restored.
+
+## Pane rendering diagnostics
+
+Launch PulseFiles with `PULSEFILES_PANE_METRICS=1` and choose **Log Pane Metrics** from a pane’s context menu. The diagnostic log records cumulative parent-row display checks, cell allocations and reuses, directory enumerations, and enumeration time for that pane. Compare two snapshots around a scroll or a directory change. To run the 10,000-entry in-memory rendering fixture, use `PULSEFILES_PANE_METRICS=1 PULSEFILES_SCROLL_BENCHMARK=1 swift test --filter PaneScrollingTests`. Its opening time covers sorting and presenting synthetic metadata. Disk enumeration time is measured separately in the live pane counters.

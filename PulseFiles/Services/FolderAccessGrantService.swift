@@ -23,6 +23,7 @@ package struct SystemFolderAccessBookmarkResolver: FolderAccessBookmarkResolving
 package final class FolderAccessGrantService: FolderAccessGrantProviding {
     package static let shared = FolderAccessGrantService()
 
+    package static let didResolveGrants = Notification.Name("PulseFilesFolderGrantsResolved")
     package static let defaultsKey = "folderAccessGrants"
 
     private let defaults: UserDefaults
@@ -80,6 +81,7 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
     }
 
     package func resolveStoredBookmarks() {
+        defer { DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didResolveGrants, object: self) } }
         resolvedGrants.removeAll()
         staleGrantURLs.removeAll()
         var resolvedStoredGrants: [FolderAccessGrant] = []

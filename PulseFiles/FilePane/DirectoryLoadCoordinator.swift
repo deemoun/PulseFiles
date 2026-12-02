@@ -39,6 +39,8 @@ package final class DirectoryLoadCoordinator {
     package var isRetryScheduled: Bool { if case .retryScheduled = state { return true }; return false }
     package var onMonitorChange: (() -> Void)?
 
+    let metrics = ProcessInfo.processInfo.environment["PULSEFILES_PANE_METRICS"] == "1" ? PaneRenderingMetrics() : nil
+
     private let fileSystem: FileSystemServicing
     private let accessPolicy: any BrowseAccessPolicy
     private let snapshotCache: DirectorySnapshotCache
@@ -108,7 +110,16 @@ package final class DirectoryLoadCoordinator {
                    snapshot.metadata == (try await policy.withValidatedAccess(to: request.directory) { try await fs.directorySnapshotMetadata(at: request.directory) }) {
                     result = .init(items: snapshot.items, itemReadFailures: [])
                 } else {
-                    result = try await policy.withValidatedAccess(to: request.directory) { try await fs.contentsOfDirectory(at: request.directory, includingHidden: request.includeHidden, sort: request.sort) }
+                    result = try await policy.withValidatedAccess(to: request.directory) {
+                        let start = self?.metrics.map { _ in ProcessInfo.processInfo.systemUptime }
+                        defer {
+                            if let start, let metrics = self?.metrics {
+                                metrics.enumerations += 1
+                                metrics.enumerationSeconds += ProcessInfo.processInfo.systemUptime - start
+                            }
+                        }
+                        return try await fs.contentsOfDirectory(at: request.directory, includingHidden: request.includeHidden, sort: request.sort)
+                    }
                     if result.isComplete {
                         let metadata = try await policy.withValidatedAccess(to: request.directory) { try await fs.directorySnapshotMetadata(at: request.directory) }
                         cache.store(result.items, metadata: metadata, for: key)
@@ -143,4 +154,15 @@ package final class DirectoryLoadCoordinator {
         if case .loading(let current, _) = state { return current == generation }
         return false
     }
+}
+
+
+/// Aggregate counters for a single pane. All updates run on its main actor.
+@MainActor
+final class PaneRenderingMetrics {
+    var parentChecks = 0
+    var allocations = 0
+    var reuses = 0
+    var enumerations = 0
+    var enumerationSeconds = 0.0
 }

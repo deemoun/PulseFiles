@@ -32,6 +32,7 @@ package final class FilePaneViewModel {
         set { navigation.state = newValue }
     }
     private(set) var items: [FileItem] = [] { didSet { invalidateVisibleItems() } }
+    var renderingMetrics: PaneRenderingMetrics? { loadCoordinator.metrics }
     package var isLoading: Bool { loadCoordinator.isLoading }
     private(set) var errorMessage: String?
     private(set) var loadFailure: DirectoryLoadFailure?
