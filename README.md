@@ -5,7 +5,7 @@ PulseFiles is a native, keyboard-first macOS file manager built with AppKit. It 
 ## Development status
 
 > [!WARNING]
-> PulseFiles **1.0.0-beta.1** is a testing prerelease, not a production-ready
+> PulseFiles **1.0.0-beta.2** is a testing prerelease, not a production-ready
 > 1.0 release. Signed-app validation and the storage-provider compatibility
 > matrix are incomplete. Use the beta only with backed-up, non-critical data;
 > general 1.0 availability requires the evidence and sign-off in the
@@ -37,7 +37,7 @@ The repository-owned app icon above ships with PulseFiles. Runnable debug and re
 ## Install and launch
 
 PulseFiles does not yet provide a generally available, production-ready 1.0
-release. The 1.0.0-beta.1 source can be built for evaluation:
+release. The 1.0.0-beta.2 source can be built for evaluation:
 
 ```sh
 git clone https://github.com/deemoun/PulseFiles.git
@@ -119,7 +119,7 @@ Implementation details for these boundaries are in the [architecture and mainten
 
 ## Version 1.0 storage compatibility
 
-The 1.0.0-beta.1 release does **not** claim verified support for the storage
+The 1.0.0-beta.2 release does **not** claim verified support for the storage
 providers and special item classes below. These are implementation expectations
 to test with disposable fixtures, not a compatibility promise. General 1.0
 support claims must be limited to scenarios with signed-app evidence in the
@@ -194,7 +194,7 @@ PulseFiles is a Swift Package Manager executable organized by responsibility: `A
 
 The [V1 release-stage plan](docs/v1-release-plan.md) separates the exit criteria
 for beta readiness, a later release candidate, and general 1.0 availability.
-The current 1.0.0-beta.1 identity satisfies versioning intent, not those later
+The current 1.0.0-beta.2 identity satisfies versioning intent, not those later
 validation gates. The [orthodox file-manager feature-gap
 audit](docs/orthodox-feature-gap-audit.md) tracks implemented behaviors, future
 directions, and explicitly deferred work.

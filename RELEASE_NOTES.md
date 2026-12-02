@@ -1,8 +1,8 @@
-# PulseFiles 1.0.0-beta.1 Testing Notes
+# PulseFiles 1.0.0-beta.2 Testing Notes
 
-<!-- release-version: 1.0.0-beta.1; build-number: 1; license-identifier: GPL-3.0-or-later -->
+<!-- release-version: 1.0.0-beta.2; build-number: 2; license-identifier: GPL-3.0-or-later -->
 
-PulseFiles **1.0.0-beta.1** (build **1**) is a prerelease for testing, not a
+PulseFiles **1.0.0-beta.2** (build **2**) is a prerelease for testing, not a
 production-ready 1.0 release. **Use it only with backed-up, non-critical data.**
 Do not rely on this beta as the only way to access or preserve important files.
 The customer-facing marketing version and monotonically increasing build number
@@ -142,4 +142,4 @@ PulseFiles is intended to behave like a normal file manager in release builds wh
 
 ## Suggested Beta Release Body Summary
 
-PulseFiles 1.0.0-beta.1 is a prerelease AppKit dual-pane file manager for macOS 13+ focused on keyboard-first navigation, predictable file operations, active-pane search/filtering, configurable hidden-file visibility, and persisted user preferences. Test only with backed-up, non-critical data. Storage-provider, package, symbolic-link, and metadata behavior remains unverified until the signed-app release matrix passes and must not be presented as supported. Finder alias mutation and provider-specific cloud metadata are not supported promises. The Experimental Terminal remains opt-in and clearly labeled while DEBUG sandbox testing stays separate from normal release-build file-manager behavior.
+PulseFiles 1.0.0-beta.2 is a prerelease AppKit dual-pane file manager for macOS 13+ focused on keyboard-first navigation, predictable file operations, active-pane search/filtering, configurable hidden-file visibility, and persisted user preferences. Test only with backed-up, non-critical data. Storage-provider, package, symbolic-link, and metadata behavior remains unverified until the signed-app release matrix passes and must not be presented as supported. Finder alias mutation and provider-specific cloud metadata are not supported promises. The Experimental Terminal remains opt-in and clearly labeled while DEBUG sandbox testing stays separate from normal release-build file-manager behavior.

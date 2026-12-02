@@ -9,7 +9,7 @@ are not supported.
 
 | Version | Supported |
 | --- | --- |
-| 1.0.0-beta.1 (latest prerelease) | Yes |
+| 1.0.0-beta.2 (latest prerelease) | Yes |
 | Older prereleases | No |
 | Unreleased development builds or forks | No |
 
