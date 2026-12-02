@@ -1,0 +1,65 @@
+name: Unsigned universal draft
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run core smoke tests
+        run: swift test --filter NavigationHistoryTests
+
+      - name: Package universal app
+        run: |
+          set -euo pipefail
+          ./scripts/build_release_app.sh --local-unsigned
+          app=artifacts/development/unsigned-release/PulseFiles.app
+          executable="$app/Contents/MacOS/PulseFiles"
+          case "$(uname -m)" in
+            arm64) other=x86_64 ;;
+            x86_64) other=arm64 ;;
+            *) exit 1 ;;
+          esac
+          args=(--arch "$other" -c release --scratch-path "$RUNNER_TEMP/build-$other")
+          swift build "${args[@]}" --product PulseFiles
+          bin=$(swift build "${args[@]}" --show-bin-path)
+          lipo -create "$executable" "$bin/PulseFiles" -output "$RUNNER_TEMP/PulseFiles"
+          install -m 755 "$RUNNER_TEMP/PulseFiles" "$executable"
+          lipo -verify_arch x86_64 arm64 "$executable"
+          mkdir -p artifacts/draft
+          archive=PulseFiles-macOS-universal-unsigned.zip
+          ditto -c -k --keepParent "$app" "artifacts/draft/$archive"
+          cd artifacts/draft
+          shasum -a 256 "$archive" > "$archive.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-universal
+          path: artifacts/draft/
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-universal
+          path: assets
+
+      - name: Create draft with ZIP and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="unsigned-universal-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" assets/* --draft --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "PulseFiles unsigned universal build (${GITHUB_SHA:0:7})" \
+            --notes "Development build for Intel and Apple Silicon. Built without Developer ID signing or notarization from commit $GITHUB_SHA."

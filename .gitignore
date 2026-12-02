@@ -4,3 +4,13 @@ artifacts/
 DerivedData/
 *.xcuserstate
 xcuserdata/
+
+# Local environment overrides and Apple signing credentials
+.env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.keychain-db
+*.provisionprofile
+*.mobileprovision

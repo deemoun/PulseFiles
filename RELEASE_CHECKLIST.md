@@ -4,6 +4,10 @@ Use this checklist before publishing a PulseFiles build. Prefer testing with a c
 
 Record signed-app results with [`qa/release-evidence-template.md`](qa/release-evidence-template.md). That record is required for the macOS/architecture matrix, clean-account and upgrade coverage, and pass/fail evidence for signed-app-only scenarios.
 
+## Unsigned development drafts
+
+Under GitHub Actions, select **Unsigned universal draft** and **Run workflow** on the desired branch. After the navigation-history smoke tests pass, the workflow packages the Intel and Apple Silicon executables into one app, verifies both slices, and attaches the ZIP and SHA-256 checksum to the workflow run and a new draft release. Keep these development releases in draft. Use the signed distribution procedure below for publication.
+
 ## Licensing and source distribution gate
 
 Downloadable PulseFiles binaries use GPLv3 section 6(d): the designated GitHub
