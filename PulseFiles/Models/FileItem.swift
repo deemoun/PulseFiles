@@ -53,6 +53,29 @@ package struct FileItem: Identifiable, Equatable {
         self.typeDescription = typeDescription; self.localizedTypeDescription = localizedTypeDescription; self.iconKey = iconKey
     }
 
+    /// Listing refreshes compare metadata as well as the stable URL identity.
+    package func hasSameListingMetadata(as other: FileItem) -> Bool {
+        url == other.url
+            && filename == other.filename
+            && displayName == other.displayName
+            && fileExtension == other.fileExtension
+            && fileType == other.fileType
+            && isDirectory == other.isDirectory
+            && isSymbolicLink == other.isSymbolicLink
+            && isHidden == other.isHidden
+            && size == other.size
+            && creationDate == other.creationDate
+            && modificationDate == other.modificationDate
+            && addedDate == other.addedDate
+            && accessDate == other.accessDate
+            && posixPermissions == other.posixPermissions
+            && owner == other.owner
+            && group == other.group
+            && typeDescription == other.typeDescription
+            && localizedTypeDescription == other.localizedTypeDescription
+            && iconKey == other.iconKey
+    }
+
     package static func == (lhs: FileItem, rhs: FileItem) -> Bool {
         lhs.url == rhs.url
     }

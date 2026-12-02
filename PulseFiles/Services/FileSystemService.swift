@@ -119,7 +119,14 @@ package final class FileSystemService: FileSystemServicing {
             fileType: type,
             isDirectory: isDirectory
         )
-        let size = measuredSize(for: url, isDirectory: isDirectory, isSymbolicLink: isLink)
+        let size: Int64
+        if isDirectory && !isLink {
+            size = 0
+        } else if let fileSize = values.totalFileSize ?? values.fileSize {
+            size = Int64(fileSize)
+        } else {
+            size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+        }
         return FileItem(
             url: directory.appendingPathComponent(url.lastPathComponent, isDirectory: isDirectory),
             filename: filename,
@@ -178,25 +185,6 @@ package final class FileSystemService: FileSystemServicing {
         }
 
         return "File"
-    }
-
-    private func measuredSize(for url: URL, isDirectory: Bool, isSymbolicLink: Bool) -> Int64 {
-        if isDirectory && !isSymbolicLink {
-            return 0
-        }
-
-        let resourceValues = try? url.resourceValues(forKeys: [.totalFileSizeKey, .fileSizeKey])
-        if let totalFileSize = resourceValues?.totalFileSize {
-            return Int64(totalFileSize)
-        }
-        if let fileSize = resourceValues?.fileSize {
-            return Int64(fileSize)
-        }
-        if let attributes = try? fileManager.attributesOfItem(atPath: url.path),
-           let attributeSize = attributes[.size] as? NSNumber {
-            return attributeSize.int64Value
-        }
-        return 0
     }
 
     package static func sorted(_ items: [FileItem], descriptor: FileSortDescriptor) -> [FileItem] {

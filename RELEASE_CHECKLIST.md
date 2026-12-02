@@ -6,7 +6,7 @@ Record signed-app results with [`qa/release-evidence-template.md`](qa/release-ev
 
 ## Unsigned development drafts
 
-Under GitHub Actions, select **Unsigned universal draft** and **Run workflow** on the desired branch. After the navigation-history smoke tests pass, the workflow packages the Intel and Apple Silicon executables into one app, verifies both slices, and attaches the ZIP and SHA-256 checksum to the workflow run and a new draft release. Keep these development releases in draft. Use the signed distribution procedure below for publication.
+Pushes and pull requests targeting `main` build and upload the universal app. Both slices are checked for the known missing Reef imports. To also create a draft release, select **Unsigned universal draft** under GitHub Actions and **Run workflow** on the desired branch. After the navigation-history smoke tests pass, the workflow packages the Intel and Apple Silicon executables into one app, verifies both slices, and attaches the ZIP and SHA-256 checksum to the workflow run and a new draft release. Keep these development releases in draft. Use the signed distribution procedure below for publication.
 
 ## Licensing and source distribution gate
 

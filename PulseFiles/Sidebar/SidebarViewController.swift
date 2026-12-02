@@ -422,13 +422,14 @@ package final class SidebarViewController: NSViewController {
     }
 
     private static func gpsLocation(for url: URL) -> String? {
+        // Use the ImageIO property-list keys directly for runtimes missing its GPS constants.
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let gps = properties[kCGImagePropertyGPSDictionary] as? [CFString: Any],
-              let latitude = gps[kCGImagePropertyGPSLatitude] as? Double,
-              let longitude = gps[kCGImagePropertyGPSLongitude] as? Double else { return nil }
-        let latRef = gps[kCGImagePropertyGPSLatitudeRef] as? String
-        let lonRef = gps[kCGImagePropertyGPSLongitudeRef] as? String
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+              let gps = properties["{GPS}"] as? [String: Any],
+              let latitude = gps["Latitude"] as? Double,
+              let longitude = gps["Longitude"] as? Double else { return nil }
+        let latRef = gps["LatitudeRef"] as? String
+        let lonRef = gps["LongitudeRef"] as? String
         let signedLat = latRef == "S" ? -latitude : latitude
         let signedLon = lonRef == "W" ? -longitude : longitude
         return String(format: "%.5f, %.5f", signedLat, signedLon)

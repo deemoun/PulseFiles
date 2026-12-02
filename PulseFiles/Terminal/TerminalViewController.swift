@@ -15,14 +15,17 @@ package final class TerminalViewController: NSViewController {
     private static let truncationNotice = "[Earlier terminal output truncated]\n"
 
     private let terminalService: any TerminalSessionProviding
-    private let terminalView = TerminalTextView(frame: NSRect(x: 0, y: 0, width: 640, height: 180), font: .monospacedSystemFont(ofSize: 13, weight: .regular))
+    private lazy var terminalView = TerminalTextView(frame: NSRect(x: 0, y: 0, width: 640, height: 180), font: .monospacedSystemFont(ofSize: 13, weight: .regular))
     private let processFactory: () -> TerminalProcess
     private let accessPolicy: any OperationScopeAccessPolicy
     private var liquidGlassStyle: LiquidGlassStyle
     package var accessPolicyIdentityForCompositionTesting: ObjectIdentifier { ObjectIdentifier(accessPolicy) }
     private var runningProcess: TerminalProcess?
+    private var isStarting = false
+    private var startupInput = Data()
     private var runningAccessScope: FolderAccessScope?
     private let outputLock = NSLock()
+    private var outputSession: UUID?
     private var pendingOutput = Data()
     private var didDropOutput = false
     private var isOutputFlushScheduled = false
@@ -56,9 +59,9 @@ package final class TerminalViewController: NSViewController {
     package override func viewDidLayout() {
         super.viewDidLayout()
         let terminal = terminalView.getTerminal()
-        runningProcess?.resize(columns: terminal.cols, rows: terminal.rows)
+        if !isStarting { runningProcess?.resize(columns: terminal.cols, rows: terminal.rows) }
     }
-    package func refreshAppearance(style: LiquidGlassStyle) { liquidGlassStyle = style; view.layer?.cornerRadius = liquidGlassStyle.isEnabled ? LiquidGlassStyle.cornerRadius : LiquidGlassStyle.compactCornerRadius; view.layer?.borderColor = liquidGlassStyle.panelStroke.cgColor }
+    package func refreshAppearance(style: LiquidGlassStyle) { liquidGlassStyle = style; guard isViewLoaded else { return }; view.layer?.cornerRadius = liquidGlassStyle.isEnabled ? LiquidGlassStyle.cornerRadius : LiquidGlassStyle.compactCornerRadius; view.layer?.borderColor = liquidGlassStyle.panelStroke.cgColor }
     package func focusCommandField() {
         view.window?.makeFirstResponder(terminalView)
         startSessionIfAllowed()
@@ -76,6 +79,15 @@ package final class TerminalViewController: NSViewController {
     /// security-scoped folder access. The next keystroke starts a fresh shell.
     package func stopRunningCommand() {
         guard let process = runningProcess else { return }
+        outputLock.lock(); outputSession = nil; outputLock.unlock()
+        if isStarting {
+            // Startup completion owns the scope until the worker has finished.
+            runningProcess = nil
+            runningAccessScope = nil
+            startupInput.removeAll()
+            isStarting = false
+            return
+        }
         process.outputHandler = nil; process.terminationHandler = nil
         if process.isRunning { process.terminate(); appendLine("[terminated]") }
         runningProcess = nil; endRunningAccessScope(); flushBufferedOutput()
@@ -98,7 +110,8 @@ package final class TerminalViewController: NSViewController {
         terminalView.nativeForegroundColor = .textColor
         terminalView.nativeBackgroundColor = .textBackgroundColor
         terminalView.onResize = { [weak self] columns, rows in
-            self?.runningProcess?.resize(columns: columns, rows: rows)
+            guard let self, !self.isStarting else { return }
+            self.runningProcess?.resize(columns: columns, rows: rows)
         }
         terminalView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(terminalView)
@@ -117,7 +130,16 @@ package final class TerminalViewController: NSViewController {
             return
         }
         if runningProcess == nil { startSession() }
-        runningProcess?.write(data)
+        if isStarting {
+            guard data.count <= Self.maximumPendingOutputBytes - startupInput.count else {
+                stopRunningCommand()
+                appendLine("Input exceeded the startup buffer. Session cancelled.")
+                return
+            }
+            startupInput.append(data)
+        } else {
+            runningProcess?.write(data)
+        }
     }
     private func startSession() {
         guard isShellInteractionAllowedProvider?() ?? false else { appendLine("Acknowledge the Beta Terminal warning before running shell commands.".localized); return }
@@ -127,21 +149,56 @@ package final class TerminalViewController: NSViewController {
         }
         let process = processFactory(); let scope = accessPolicy.beginAccess(to: [suggestedWorkingDirectory])
         process.configure(executableURL: URL(fileURLWithPath: terminalService.shellPath), arguments: ["-i"], environment: terminalService.defaultEnvironment.merging(["TERM": "xterm-256color"], uniquingKeysWith: { _, new in new }), currentDirectoryURL: suggestedWorkingDirectory)
-        process.outputHandler = { [weak self] data in self?.queueOutput(data) }
+        let session = UUID()
+        outputLock.lock(); outputSession = session; outputLock.unlock()
+        process.outputHandler = { [weak self] data in self?.queueOutput(data, session: session) }
         process.terminationHandler = { [weak self] terminatedProcess in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.runningProcess === terminatedProcess else { return }
+                guard !self.isStarting else { return }
                 self.runningProcess = nil; self.endRunningAccessScope(); self.flushBufferedOutput(); self.appendLine(terminatedProcess.terminationStatus == 0 ? "[shell exited]" : "[exit \(terminatedProcess.terminationStatus)]")
             }
         }
         runningProcess = process; runningAccessScope = scope
         let terminal = terminalView.getTerminal()
         process.resize(columns: terminal.cols, rows: terminal.rows)
-        do { try process.run() } catch { runningProcess = nil; endRunningAccessScope(); appendLine("Could not start terminal: \(error.localizedDescription)") }
+        isStarting = true
+        process.start { [weak self, accessPolicy] result in
+            guard let self, self.runningProcess === process else {
+                if case .success = result, process.isRunning { process.terminate() }
+                accessPolicy.endAccess(scope)
+                return
+            }
+            self.isStarting = false
+            let input = self.startupInput
+            self.startupInput.removeAll()
+            switch result {
+            case .success:
+                guard self.isShellInteractionAllowedProvider?() == true else {
+                    self.stopRunningCommand()
+                    return
+                }
+                if process.isRunning {
+                    let terminal = self.terminalView.getTerminal()
+                    process.resize(columns: terminal.cols, rows: terminal.rows)
+                    if !input.isEmpty { process.write(input) }
+                } else {
+                    process.terminationHandler?(process)
+                }
+            case .failure(let error):
+                self.runningProcess = nil
+                self.endRunningAccessScope()
+                self.appendLine("Could not start terminal: \(error.localizedDescription)")
+            }
+        }
     }
     private func endRunningAccessScope() { guard let scope = runningAccessScope else { return }; accessPolicy.endAccess(scope); runningAccessScope = nil }
-    private func queueOutput(_ data: Data) {
+    private func queueOutput(_ data: Data, session: UUID? = nil) {
         outputLock.lock()
+        if let session, session != outputSession {
+            outputLock.unlock()
+            return
+        }
         pendingOutput.append(data)
         if pendingOutput.count > Self.maximumPendingOutputBytes {
             pendingOutput.removeFirst(pendingOutput.count - Self.maximumPendingOutputBytes)

@@ -1,6 +1,10 @@
 name: Unsigned universal draft
 
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Run core smoke tests
-        run: swift test --filter NavigationHistoryTests
+        run: swift test --filter 'NavigationHistoryTests|testVisibleIndex|testMonitorRefreshOnlyRedraws|PTYTerminalProcessTests|testDeferredTerminal'
 
       - name: Package universal app
         run: |
@@ -36,6 +40,13 @@ jobs:
             "x86_64 arm64"|"arm64 x86_64") echo "Verified universal executable: $archs" ;;
             *) echo "Unexpected executable architectures: $archs" >&2; exit 1 ;;
           esac
+          for arch in arm64 x86_64; do
+            nm -arch "$arch" -u "$executable" > "$RUNNER_TEMP/imports-$arch"
+            if grep -Eq ' (_removefileat|_kCGImagePropertyGPS(Dictionary|Latitude|LatitudeRef|Longitude|LongitudeRef))$' "$RUNNER_TEMP/imports-$arch"; then
+              echo "Unsupported Reef import in $arch" >&2
+              exit 1
+            fi
+          done
           mkdir -p artifacts/draft
           archive=PulseFiles-macOS-universal-unsigned.zip
           ditto -c -k --keepParent "$app" "artifacts/draft/$archive"
@@ -49,6 +60,7 @@ jobs:
           if-no-files-found: error
 
   draft:
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     permissions:

@@ -348,7 +348,9 @@ package final class FilePaneViewController: NSViewController {
         // Activation must not reload the table while AppKit is dispatching a
         // click. Updating existing row views is sufficient presentation work
         // and cannot change the clicked row's backing item.
-        for row in 0..<tableView.numberOfRows {
+        let visibleRows = tableView.rows(in: tableView.visibleRect)
+        guard visibleRows.length > 0 else { return }
+        for row in visibleRows.location..<NSMaxRange(visibleRows) {
             guard let rowView = tableView.rowView(
                 atRow: row,
                 makeIfNecessary: false
@@ -440,7 +442,9 @@ package final class FilePaneViewController: NSViewController {
     }
 
     package func setDimmedFileURLs(_ urls: [URL]) {
-        dimmedFileURLs = Set(urls.map(normalizedPath))
+        let paths = Set(urls.map(normalizedPath))
+        guard paths != dimmedFileURLs else { return }
+        dimmedFileURLs = paths
         requestTableReload()
     }
 
@@ -610,7 +614,7 @@ package final class FilePaneViewController: NSViewController {
     }
 
     package func row(for item: FileItem) -> Int? {
-        guard let index = viewModel.visibleItems.firstIndex(where: { isSameFileURL($0.url, item.url) }) else { return nil }
+        guard let index = viewModel.visibleIndex(for: item.url) else { return nil }
         return index + realRowOffset
     }
 
@@ -621,7 +625,7 @@ package final class FilePaneViewController: NSViewController {
     package func row(for destination: PaneFocusDestination?) -> Int? {
         switch destination {
         case .parent: return canShowParentRow ? 0 : nil
-        case let .item(url): return item(for: url).flatMap(row(for:))
+        case let .item(url): return viewModel.visibleIndex(for: url).map { $0 + realRowOffset }
         case nil: return nil
         }
     }
@@ -764,9 +768,7 @@ package final class FilePaneViewController: NSViewController {
     package func selectPendingItemIfAvailable() -> Bool {
         guard !viewModel.isLoading, let pendingSelectionURL = selectionRestoration.snapshot.pendingURL else { return false }
         let selectedURL = pendingSelectionURL
-        guard let itemIndex = viewModel.visibleItems.firstIndex(where: {
-            isSameFileURL($0.url, pendingSelectionURL)
-        }) else { return false }
+        guard let itemIndex = viewModel.visibleIndex(for: pendingSelectionURL) else { return false }
         let row = itemIndex + realRowOffset
         guard row >= 0, row < tableView.numberOfRows else { return false }
         tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
@@ -803,7 +805,7 @@ package final class FilePaneViewController: NSViewController {
     }
 
     package func isDimmed(_ item: FileItem) -> Bool {
-        dimmedFileURLs.contains(normalizedPath(item.url))
+        !dimmedFileURLs.isEmpty && dimmedFileURLs.contains(normalizedPath(item.url))
     }
 
     package func restorePreviousSelectionIfPossible() {

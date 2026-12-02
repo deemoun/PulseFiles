@@ -149,6 +149,28 @@ final class TerminalBehaviorTests: XCTestCase {
     }
 
     @MainActor
+    func testDeferredTerminalStartKeepsInputUntilLaunchAndCanBeStopped() {
+        let process = FakeTerminalProcess()
+        process.deferStart = true
+        let controller = TerminalViewController(terminalService: TerminalService(), processFactory: { process }, accessPolicy: sandboxFixture.policy)
+        controller.isShellInteractionAllowedProvider = { true }
+        controller.suggestedWorkingDirectory = sandboxFixture.allowedDirectory
+        controller.loadViewIfNeeded()
+        controller.runCommandForTesting("pwd")
+        XCTAssertTrue(process.writes.isEmpty)
+        process.finishStart()
+        XCTAssertEqual(process.writes, ["pwd\n"])
+        controller.stopRunningCommand()
+
+        controller.runCommandForTesting("discard me")
+        controller.stopRunningCommand()
+        process.finishStart()
+        XCTAssertTrue(process.didTerminate)
+        XCTAssertEqual(process.writes, ["pwd\n"])
+        XCTAssertFalse(controller.hasRunningAccessScopeForTesting)
+    }
+
+    @MainActor
     func testActivatingAcknowledgedTerminalStartsShellBeforeFirstKeystroke() {
         let process = FakeTerminalProcess()
         let controller = TerminalViewController(terminalService: TerminalService(), processFactory: { process }, accessPolicy: sandboxFixture.policy)
@@ -407,6 +429,17 @@ private final class FakeTerminalProcess: TerminalProcess {
         self.currentDirectoryURL = currentDirectoryURL
     }
 
+    var deferStart = false
+    private var startCompletion: (@MainActor (Result<Void, Error>) -> Void)?
+    @MainActor func start(completion: @escaping @MainActor (Result<Void, Error>) -> Void) {
+        if deferStart { startCompletion = completion }
+        else { completion(Result { try run() }) }
+    }
+    @MainActor func finishStart() {
+        isRunning = true
+        startCompletion?(.success(()))
+        startCompletion = nil
+    }
     func run() throws {
         didRun = true
     }

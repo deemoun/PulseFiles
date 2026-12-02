@@ -235,6 +235,70 @@ final class FilePaneViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.visibleItems.isEmpty)
     }
 
+    func testVisibleIndexTracksSearchSortingAndMonitorUpdates() async throws {
+        let sandbox = try SandboxFixture(testCase: self)
+        let dir = sandbox.allowedDirectory
+        let alpha = TestFileSystem.item(named: "alpha", in: dir)
+        let beta = TestFileSystem.item(named: "beta", in: dir)
+        let fs = TestFileSystem(itemsByDirectory: [dir: [alpha, beta]])
+        let model = FilePaneViewModel(initialDirectory: dir, fileSystem: fs, accessPolicy: sandbox.policy)
+        await load(model)
+        XCTAssertEqual(model.visibleIndex(for: beta.url), 1)
+        model.setSearchQuery("beta")
+        XCTAssertEqual(model.visibleIndex(for: beta.url), 0)
+        XCTAssertNil(model.visibleIndex(for: alpha.url))
+        model.setSearchQuery("")
+        model.setSort(.name, ascending: false)
+        XCTAssertEqual(model.visibleIndex(for: alpha.url), 1)
+        fs.setItems([alpha], for: dir)
+        model.reloadAfterExternalDirectoryChange()
+        await waitUntilLoaded(model)
+        XCTAssertNil(model.visibleIndex(for: beta.url))
+        XCTAssertEqual(model.visibleIndex(for: alpha.url), 0)
+    }
+
+    func testVisibleIndexPrefersExactEntryAndResolvesAlternatePath() async throws {
+        let fixture = try PaneFixture(testCase: self)
+        let urls = try fixture.makeSymlinkLayout()
+        let items = urls.map { TestFileSystem.item(named: $0.lastPathComponent, in: fixture.root) }
+        let fs = TestFileSystem(itemsByDirectory: [fixture.root: items])
+        let model = FilePaneViewModel(initialDirectory: fixture.root, fileSystem: fs, accessPolicy: fixture.accessPolicy)
+        await load(model)
+        for url in urls {
+            let index = try XCTUnwrap(model.visibleIndex(for: url))
+            XCTAssertEqual(model.visibleItems[index].url, url)
+        }
+        fs.setItems([items[0]], for: fixture.root)
+        model.reloadAfterExternalDirectoryChange()
+        await waitUntilLoaded(model)
+        XCTAssertEqual(model.visibleIndex(for: urls[1]), 0)
+    }
+
+    func testMonitorRefreshOnlyRedrawsForChangedMetadata() async throws {
+        let sandbox = try SandboxFixture(testCase: self)
+        let directory = sandbox.allowedDirectory
+        let fs = DelayedFileSystem()
+        let model = FilePaneViewModel(initialDirectory: directory, fileSystem: fs, accessPolicy: sandbox.policy)
+        fs.setItems([TestFileSystem.item(named: "same.txt", in: directory, size: 1)], for: directory, delay: 0)
+        await load(model)
+        var redraws = 0
+        var navigationEvents = 0
+        model.onChange = { redraws += 1 }
+        model.onDirectoryChanged = { _ in navigationEvents += 1 }
+        model.onTabsChanged = { navigationEvents += 1 }
+
+        model.reloadAfterExternalDirectoryChange()
+        await waitUntilLoaded(model)
+        XCTAssertEqual(redraws, 0)
+        fs.setItems([TestFileSystem.item(named: "same.txt", in: directory, size: 2)], for: directory, delay: 0)
+        model.reloadAfterExternalDirectoryChange()
+        await waitUntilLoaded(model)
+        XCTAssertEqual(redraws, 1)
+        XCTAssertEqual(model.visibleItems.first?.size, 2)
+        XCTAssertEqual(navigationEvents, 0)
+        XCTAssertEqual(fs.requestCount, 3)
+    }
+
     func testExternalChangesDuringLoadCoalesceIntoOneNewestRefresh() async throws {
         let sandbox = try SandboxFixture(testCase: self)
         let fileSystem = DelayedFileSystem()

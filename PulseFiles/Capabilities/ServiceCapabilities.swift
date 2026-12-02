@@ -211,7 +211,14 @@ package protocol TerminalProcess: AnyObject {
     var terminationHandler: ((TerminalProcess) -> Void)? { get set }
     func configure(executableURL: URL, arguments: [String], environment: [String: String], currentDirectoryURL: URL)
     func run() throws
+    @MainActor func start(completion: @escaping @MainActor (Result<Void, Error>) -> Void)
     func write(_ data: Data)
     func resize(columns: Int, rows: Int)
     func terminate()
+}
+
+package extension TerminalProcess {
+    @MainActor func start(completion: @escaping @MainActor (Result<Void, Error>) -> Void) {
+        completion(Result { try run() })
+    }
 }

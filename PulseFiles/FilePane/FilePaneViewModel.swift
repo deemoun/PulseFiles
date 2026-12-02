@@ -31,7 +31,7 @@ package final class FilePaneViewModel {
         get { navigation.state }
         set { navigation.state = newValue }
     }
-    private(set) var items: [FileItem] = []
+    private(set) var items: [FileItem] = [] { didSet { invalidateVisibleItems() } }
     package var isLoading: Bool { loadCoordinator.isLoading }
     private(set) var errorMessage: String?
     private(set) var loadFailure: DirectoryLoadFailure?
@@ -39,9 +39,9 @@ package final class FilePaneViewModel {
     /// could not be read. The visible items are not a confirmed-current snapshot.
     private(set) var partialRefreshFailure: DirectoryContentsReadError?
     package var isPartialRefreshRetryScheduled: Bool { loadCoordinator.isRetryScheduled }
-    package private(set) var searchQuery = ""
-    private(set) var quickSearchMatchMode: QuickSearchMatchMode
-    private(set) var quickSearchPresentation: QuickSearchPresentation
+    package private(set) var searchQuery = "" { didSet { invalidateVisibleItems() } }
+    private(set) var quickSearchMatchMode: QuickSearchMatchMode { didSet { invalidateVisibleItems() } }
+    private(set) var quickSearchPresentation: QuickSearchPresentation { didSet { invalidateVisibleItems() } }
 
     package var onChange: (() -> Void)?
     package var onDirectoryChanged: ((URL) -> Void)?
@@ -134,11 +134,38 @@ package final class FilePaneViewModel {
     package var navigationHistory: NavigationHistory { state.history }
     package var tabs: [PaneTabState] { state.tabs }
     package var activeTabID: UUID { state.activeTabID }
+    private var cachedVisibleItems: [FileItem]?
+    private var visibleIndexes: [URL: Int]?
+
+    private func invalidateVisibleItems() {
+        cachedVisibleItems = nil
+        visibleIndexes = nil
+    }
+
+    /// Prefer the displayed entry itself, even when another entry links to it.
+    func visibleIndex(for url: URL) -> Int? {
+        if visibleIndexes == nil {
+            var indexes: [URL: Int] = [:]
+            let visible = visibleItems
+            indexes.reserveCapacity(visible.count)
+            for (index, item) in visible.enumerated() where indexes[item.url] == nil {
+                indexes[item.url] = index
+            }
+            visibleIndexes = indexes
+        }
+        if let index = visibleIndexes?[url] { return index }
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        return visibleItems.firstIndex { $0.url.standardizedFileURL.resolvingSymlinksInPath().path == path }
+    }
+
     package var visibleItems: [FileItem] {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return items }
         guard quickSearchPresentation == .filterMatches else { return items }
-        return items.filter { match(for: $0) != nil }
+        if let cachedVisibleItems { return cachedVisibleItems }
+        let matches = items.filter { QuickSearchMatcher.match(query, in: $0.filename, mode: quickSearchMatchMode) != nil }
+        cachedVisibleItems = matches
+        return matches
     }
 
     package func match(for item: FileItem) -> QuickSearchMatch? {
@@ -445,12 +472,18 @@ package final class FilePaneViewModel {
         changeGeneration: Int? = nil,
         onLoaded: (() -> Void)? = nil
     ) {
+        let backgroundRefresh: Bool
+        if case let .loaded(_, displayedDirectory) = loadCoordinator.state {
+            backgroundRefresh = changeGeneration != nil && directory == displayedDirectory && partialRefreshFailure == nil && loadFailure == nil
+        } else {
+            backgroundRefresh = false
+        }
         loadCoordinator.cancel()
         let loadChangeGeneration = changeGeneration ?? directoryChangeGeneration
         DiagnosticLogger.log(.info, category: "FilePane", "Directory load started: path=\(DiagnosticLogger.sanitizedPath(directory)); includeHidden=\(state.showsHiddenFiles); sort=\(state.sort.key.rawValue); ascending=\(state.sort.ascending)")
         errorMessage = nil
         loadFailure = nil
-        onChange?()
+        if !backgroundRefresh { onChange?() }
 
         let previousDirectory = state.currentDirectory
         let previousItems = items
@@ -472,6 +505,12 @@ package final class FilePaneViewModel {
             guard let self else { return }
             switch result {
             case .success(let directoryContents):
+                if backgroundRefresh, directoryContents.isComplete,
+                   self.isCurrentLoad(generation),
+                   self.items.elementsEqual(directoryContents.items, by: { $0.hasSameListingMetadata(as: $1) }) {
+                    self.resolvePendingRefresh(afterLoadGeneration: loadChangeGeneration)
+                    return
+                }
                 self.finishSuccessfulLoad(
                     loadID: generation,
                     directory: directory,
@@ -482,6 +521,7 @@ package final class FilePaneViewModel {
                     addToHistory: addToHistory,
                     historyTransition: historyTransition,
                     changeGeneration: loadChangeGeneration,
+                    monitorRefresh: changeGeneration != nil,
                     onLoaded: onLoaded
                 )
             case .failure(let error):
@@ -509,6 +549,7 @@ package final class FilePaneViewModel {
         addToHistory: Bool,
         historyTransition: PendingHistoryTransition?,
         changeGeneration: Int,
+        monitorRefresh: Bool,
         onLoaded: (() -> Void)?
     ) {
         guard isCurrentLoad(loadID) else { return }
@@ -526,8 +567,10 @@ package final class FilePaneViewModel {
             partialRefreshFailure = partialFailure
         }
         navigation.commitDirectory(directory, addToHistory: addToHistory, transition: historyTransition)
-        onDirectoryChanged?(directory)
-        onTabsChanged?()
+        if !monitorRefresh {
+            onDirectoryChanged?(directory)
+            onTabsChanged?()
+        }
         loadCoordinator.monitor(directory)
         onChange?()
         onLoaded?()

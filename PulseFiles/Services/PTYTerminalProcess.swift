@@ -31,6 +31,13 @@ package final class PTYTerminalProcess: TerminalProcess {
         process.environment = environment
     }
 
+    @MainActor package func start(completion: @escaping @MainActor (Result<Void, Error>) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let result = Result { try run() }
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
     package func run() throws {
         var masterFD: Int32 = -1
         var slaveFD: Int32 = -1

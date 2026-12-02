@@ -267,7 +267,7 @@ extension FilePaneViewController: NSTableViewDataSource, NSTableViewDelegate {
     }
 
     package func item(for url: URL) -> FileItem? {
-        viewModel.visibleItems.first { isSameFileURL($0.url, url) }
+        viewModel.visibleIndex(for: url).map { viewModel.visibleItems[$0] }
     }
 
     package func updateInlineRenameField(at row: Int, for itemURL: URL) {

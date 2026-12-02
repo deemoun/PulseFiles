@@ -31,6 +31,8 @@ final class DebugLogViewController: NSViewController {
         return formatter
     }()
 
+    private var refreshScheduled = false
+    private var displayedCategories: [String]?
     private var allEntries: [DiagnosticLogEntry] = []
     private var filteredEntries: [DiagnosticLogEntry] = []
     private var selectedLevel: DiagnosticLogLevel?
@@ -190,9 +192,11 @@ final class DebugLogViewController: NSViewController {
 
     private func rebuildCategoryFilter() {
         let previousCategory = selectedCategory
+        let categories = Set(allEntries.map(\.category)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        guard categories != displayedCategories else { return }
+        displayedCategories = categories
         categoryFilter.removeAllItems()
         categoryFilter.addItem(withTitle: "All Categories".localized)
-        let categories = Set(allEntries.map(\.category)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
         categories.forEach { category in
             categoryFilter.addItem(withTitle: category)
         }
@@ -227,7 +231,13 @@ final class DebugLogViewController: NSViewController {
     }
 
     @objc private func logEntriesChanged(_ notification: Notification) {
-        reloadEntries()
+        guard !refreshScheduled else { return }
+        refreshScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
+            guard let self else { return }
+            self.refreshScheduled = false
+            self.reloadEntries()
+        }
     }
 
     @objc private func levelFilterChanged(_ sender: NSPopUpButton) {
