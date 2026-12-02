@@ -6,6 +6,7 @@ import PulseFilesUtilities
 import PulseFilesModels
 import Foundation
 #if os(macOS)
+import CPulseFilesRemove
 import Darwin
 #endif
 
@@ -399,7 +400,7 @@ package struct OpenDirectoryCapability {
         guard name.withCString({ Darwin.fstatat(fileDescriptor, $0, &status, AT_SYMLINK_NOFOLLOW) }) == 0 else { throw POSIXError(.ENOENT) }
         let isDirectory = (status.st_mode & S_IFMT) == S_IFDIR
         if recursively && isDirectory {
-            guard name.withCString({ removefileat(fileDescriptor, $0, nil, removefile_flags_t(REMOVEFILE_RECURSIVE)) }) == 0 else {
+            guard name.withCString({ pulsefiles_remove_tree_at(fileDescriptor, $0) }) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
             return

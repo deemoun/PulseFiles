@@ -15,10 +15,11 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser", exact: "1.3.1")
     ],
     targets: [
+        .target(name: "CPulseFilesRemove"),
         .target(name: "PulseFilesUtilities", path: "PulseFiles/Utilities"),
         .target(name: "PulseFilesModels", dependencies: ["PulseFilesUtilities"], path: "PulseFiles/Models"),
         .target(name: "PulseFilesCapabilities", dependencies: ["PulseFilesModels"], path: "PulseFiles/Capabilities"),
-        .target(name: "PulseFilesServices", dependencies: ["PulseFilesCapabilities", "PulseFilesModels", "PulseFilesUtilities"], path: "PulseFiles/Services"),
+        .target(name: "PulseFilesServices", dependencies: ["CPulseFilesRemove", "PulseFilesCapabilities", "PulseFilesModels", "PulseFilesUtilities"], path: "PulseFiles/Services"),
         .target(name: "PulseFilesWorkflows", dependencies: ["PulseFilesModels", "PulseFilesUtilities"], path: "PulseFiles/Commands"),
         .target(
             name: "PulseFilesPresentationSupport",
