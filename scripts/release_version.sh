@@ -39,6 +39,17 @@ case "${1:-}" in
     validate) validate ;;
     materialize) shift; materialize "$@" ;;
     marketing-version) load_version; printf '%s\n' "${MARKETING_VERSION}" ;;
+    draft-version)
+        validate
+        requested="${2:-latest}"
+        if [[ "$requested" == latest ]]; then
+            requested="$MARKETING_VERSION"
+        elif [[ ! "$requested" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ || ${#requested} -gt 80 ]]; then
+            echo "Enter latest or a version such as 1.2.0-beta.2 (up to 80 characters)." >&2
+            exit 65
+        fi
+        printf '%s\n' "$requested"
+        ;;
     build-number) load_version; printf '%s\n' "${BUILD_NUMBER}" ;;
-    *) echo "Usage: $0 {validate|materialize OUTPUT_PATH|marketing-version|build-number}" >&2; exit 64 ;;
+    *) echo "Usage: $0 {validate|materialize OUTPUT_PATH|marketing-version|draft-version [latest|VERSION]|build-number}" >&2; exit 64 ;;
 esac

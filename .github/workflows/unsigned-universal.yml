@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'App version for this build (latest uses release/VERSION on the selected ref)'
+        type: string
+        default: latest
+        required: false
 
 permissions:
   contents: read
@@ -13,8 +19,18 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve build version
+        id: metadata
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          version=$(./scripts/release_version.sh draft-version "$REQUESTED_VERSION")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Run core smoke tests
         env:
@@ -22,6 +38,8 @@ jobs:
         run: swift test --filter 'NavigationHistoryTests|testVisibleIndex|testMonitorRefreshOnlyRedraws|PTYTerminalProcessTests|testDeferredTerminal|PaneScrollingTests|ScratchFolderCleanupServiceTests|FolderAccessGrantServiceTests|AuthorizedFolderSelectionCoordinatorTests|testTerminalCommandUsesGrantedWorkingDirectoryOutsideSandboxRoot'
 
       - name: Package universal app
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
         run: |
           set -euo pipefail
           ./scripts/build_release_app.sh --local-unsigned
@@ -50,14 +68,18 @@ jobs:
             fi
           done
           mkdir -p artifacts/draft
-          archive=PulseFiles-macOS-universal-unsigned.zip
+          plutil -replace CFBundleShortVersionString -string "$VERSION" "$app/Contents/Info.plist"
+          archive="PulseFiles-$VERSION-macOS-universal-unsigned.zip"
           ditto -c -k --keepParent "$app" "artifacts/draft/$archive"
           cd artifacts/draft
+          unzip -tq "$archive"
+          unzip -p "$archive" PulseFiles.app/Contents/Info.plist > "$RUNNER_TEMP/archived.plist"
+          test "$(plutil -extract CFBundleShortVersionString raw "$RUNNER_TEMP/archived.plist")" = "$VERSION"
           shasum -a 256 "$archive" > "$archive.sha256"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: unsigned-universal
+          name: PulseFiles-${{ steps.metadata.outputs.version }}-unsigned-universal
           path: artifacts/draft/
           if-no-files-found: error
 
@@ -70,14 +92,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: unsigned-universal
+          name: PulseFiles-${{ needs.build.outputs.version }}-unsigned-universal
           path: assets
 
       - name: Create draft with ZIP and checksum
         env:
+          VERSION: ${{ needs.build.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="unsigned-universal-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          tag="unsigned-universal-$VERSION-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$tag" assets/* --draft --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "PulseFiles unsigned universal build (${GITHUB_SHA:0:7})" \
+            --target "$GITHUB_SHA" --title "PulseFiles $VERSION unsigned universal build (${GITHUB_SHA:0:7})" \
             --notes "Development build for Intel and Apple Silicon. Built without Developer ID signing or notarization from commit $GITHUB_SHA."
