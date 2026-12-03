@@ -438,3 +438,25 @@
 
 "Log Pane Metrics" = "Записать показатели панели";
 "Folder contents changed. Review again." = "Содержимое папки изменилось. Проверьте его ещё раз.";
+"Directory Tree" = "Дерево каталогов";
+"Keyboard Command Guide" = "Клавиатурные команды";
+"Browse ZIP" = "Просмотр ZIP";
+"Close" = "Закрыть";
+"Loading…" = "Загрузка…";
+"Empty folder" = "Пустая папка";
+"Compare Panes" = "Сравнить панели";
+"Both panes need complete, accessible listings. Refresh and try again." = "Для сравнения необходимы полные списки обеих папок. Обновите панели и повторите попытку.";
+"Comparison" = "Сравнение";
+"Verify File Contents" = "Сравнить содержимое файлов";
+"Left only" = "Только слева";
+"Right only" = "Только справа";
+"Different metadata" = "Метаданные различаются";
+"Matching metadata" = "Метаданные совпадают";
+"Incomplete metadata" = "Неполные метаданные";
+"Comparing…" = "Сравнение…";
+"Verifying…" = "Проверка…";
+"No entries to compare" = "Нет объектов для сравнения";
+"Identical contents" = "Содержимое совпадает";
+"Different contents" = "Содержимое различается";
+"Version %@ (build %@)" = "Версия %@ (сборка %@)";
+"Development build" = "Сборка для разработки";

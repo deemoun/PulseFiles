@@ -438,3 +438,25 @@
 
 "Log Pane Metrics" = "Log Pane Metrics";
 "Folder contents changed. Review again." = "Folder contents changed. Review again.";
+"Directory Tree" = "Directory Tree";
+"Keyboard Command Guide" = "Keyboard Command Guide";
+"Browse ZIP" = "Browse ZIP";
+"Close" = "Close";
+"Loading…" = "Loading…";
+"Empty folder" = "Empty folder";
+"Compare Panes" = "Compare Panes";
+"Both panes need complete, accessible listings. Refresh and try again." = "Both panes need complete, accessible listings. Refresh and try again.";
+"Comparison" = "Comparison";
+"Verify File Contents" = "Verify File Contents";
+"Left only" = "Left only";
+"Right only" = "Right only";
+"Different metadata" = "Different metadata";
+"Matching metadata" = "Matching metadata";
+"Incomplete metadata" = "Incomplete metadata";
+"Comparing…" = "Comparing…";
+"Verifying…" = "Verifying…";
+"No entries to compare" = "No entries to compare";
+"Identical contents" = "Identical contents";
+"Different contents" = "Different contents";
+"Version %@ (build %@)" = "Version %@ (build %@)";
+"Development build" = "Development build";

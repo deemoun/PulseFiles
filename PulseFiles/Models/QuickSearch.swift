@@ -25,9 +25,21 @@ package struct QuickSearchMatch: Equatable {
 
 package enum QuickSearchMatcher {
     package static func match(_ query: String, in candidate: String, mode: QuickSearchMatchMode) -> QuickSearchMatch? {
+        match(characters(query), in: candidate, mode: mode)
+    }
+
+    package static func filter(_ items: [FileItem], query: String, mode: QuickSearchMatchMode) -> [FileItem] {
         let needle = characters(query)
-        let haystack = characters(candidate)
-        guard !needle.isEmpty else { return QuickSearchMatch(ranges: []) }
+        return items.filter { indexes(for: needle, in: characters($0.filename), mode: mode) != nil }
+    }
+
+    private static func match(_ needle: [String], in candidate: String, mode: QuickSearchMatchMode) -> QuickSearchMatch? {
+        guard let offsets = indexes(for: needle, in: characters(candidate), mode: mode) else { return nil }
+        return QuickSearchMatch(ranges: coalescedRanges(for: offsets, in: candidate))
+    }
+
+    private static func indexes(for needle: [String], in haystack: [String], mode: QuickSearchMatchMode) -> [Int]? {
+        guard !needle.isEmpty else { return [] }
         guard !haystack.isEmpty else { return nil }
 
         let indexes: [Int]?
@@ -35,23 +47,32 @@ package enum QuickSearchMatcher {
         case .fuzzy:
             indexes = fuzzyIndexes(needle, in: haystack)
         case .contains:
-            indexes = contiguousIndexes(needle, in: haystack, positions: 0...max(0, haystack.count - needle.count)).first
+            indexes = contiguousIndexes(needle, in: haystack, positions: 0...max(0, haystack.count - needle.count))
         case .prefix:
-            indexes = contiguousIndexes(needle, in: haystack, positions: 0...0).first
+            indexes = contiguousIndexes(needle, in: haystack, positions: 0...0)
         case .suffix:
             let start = haystack.count - needle.count
-            indexes = start >= 0 ? contiguousIndexes(needle, in: haystack, positions: start...start).first : nil
+            indexes = start >= 0 ? contiguousIndexes(needle, in: haystack, positions: start...start) : nil
         case .prefixOrSuffix:
             let suffixStart = haystack.count - needle.count
-            indexes = contiguousIndexes(needle, in: haystack, positions: 0...0).first
-                ?? (suffixStart >= 0 ? contiguousIndexes(needle, in: haystack, positions: suffixStart...suffixStart).first : nil)
+            indexes = contiguousIndexes(needle, in: haystack, positions: 0...0)
+                ?? (suffixStart >= 0 ? contiguousIndexes(needle, in: haystack, positions: suffixStart...suffixStart) : nil)
         }
-        guard let indexes else { return nil }
-        return QuickSearchMatch(ranges: coalescedRanges(for: indexes, in: candidate))
+        return indexes
+    }
+
+    private static let foldingLocale = Locale(identifier: "en_US_POSIX")
+    private static let asciiFolded = (UInt8(0)..<128).map {
+        String(UnicodeScalar($0)).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: foldingLocale)
     }
 
     private static func characters(_ value: String) -> [String] {
-        value.map { String($0).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX")) }
+        value.map { character in
+            if let byte = character.asciiValue, byte >= 32, byte < 127 {
+                return asciiFolded[Int(byte)]
+            }
+            return String(character).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: foldingLocale)
+        }
     }
 
     private static func fuzzyIndexes(_ needle: [String], in haystack: [String]) -> [Int]? {
@@ -65,13 +86,13 @@ package enum QuickSearchMatcher {
         return result
     }
 
-    private static func contiguousIndexes(_ needle: [String], in haystack: [String], positions: ClosedRange<Int>) -> [[Int]] {
-        guard needle.count <= haystack.count else { return [] }
-        return positions.compactMap { start in
-            guard start >= 0, start + needle.count <= haystack.count,
-                  Array(haystack[start..<(start + needle.count)]) == needle else { return nil }
-            return Array(start..<(start + needle.count))
+    private static func contiguousIndexes(_ needle: [String], in haystack: [String], positions: ClosedRange<Int>) -> [Int]? {
+        guard needle.count <= haystack.count else { return nil }
+        for start in positions {
+            let range = start..<(start + needle.count)
+            if haystack[range].elementsEqual(needle) { return Array(range) }
         }
+        return nil
     }
 
     private static func coalescedRanges(for offsets: [Int], in value: String) -> [Range<String.Index>] {

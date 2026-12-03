@@ -32,6 +32,22 @@ final class MainCommandValidationUITests: XCTestCase {
         }
     }
 
+    func testComparePanesMenuAndResultsTableAreKeyboardAccessible() throws {
+        let menu = AppDelegate(launchArguments: ["PulseFiles"]).buildMainMenu()
+        let item = try XCTUnwrap(menu.flattenedItems.first {
+            $0.identifier?.rawValue == AccessibilityIdentifiers.Command.menuItem(.comparePanes)
+        })
+        XCTAssertEqual(item.keyEquivalent, "c")
+        XCTAssertEqual(item.keyEquivalentModifierMask, [.option, .command, .shift])
+        let controller = ComparisonSheet()
+        controller.loadViewIfNeeded()
+        let stack = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSStackView }.first)
+        let scroll = try XCTUnwrap(stack.arrangedSubviews.compactMap { $0 as? NSScrollView }.first)
+        let table = try XCTUnwrap(scroll.documentView as? NSTableView)
+        XCTAssertEqual(table.accessibilityIdentifier(), "paneComparisonResults")
+        XCTAssertEqual(table.tableColumns.count, 2)
+    }
+
     func testInitialLastTabAndMissingFocusAreDisabledByAppKitValidation() throws {
         let dependencies = MainWindowDependencies.production(accessPolicy: .current, folderAccessGrants: FolderAccessGrantService.shared)
         let controller = MainWindowViewController(settings: SettingsService.testing(defaults: .standard), dependencies: dependencies, workflowDependencies: .production(from: dependencies, accessPolicy: dependencies.accessPolicy))

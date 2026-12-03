@@ -1,4 +1,7 @@
-name: Unsigned universal draft
+name: PulseFiles for macOS
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && 'Prepare PulseFiles draft' || 'Check PulseFiles universal build' }}
+  · ${{ github.head_ref || github.ref_name }}${{ inputs.version && inputs.version != 'latest' && format(' · v{0}', inputs.version) || '' }}
 
 on:
   push:
@@ -21,6 +24,7 @@ jobs:
     runs-on: macos-latest
     outputs:
       version: ${{ steps.metadata.outputs.version }}
+      build_number: ${{ steps.metadata.outputs.build_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -31,15 +35,17 @@ jobs:
         run: |
           version=$(./scripts/release_version.sh draft-version "$REQUESTED_VERSION")
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build_number=$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
       - name: Run core smoke tests
         env:
           PULSEFILES_PANE_METRICS: "1"
-        run: swift test --filter 'NavigationHistoryTests|testVisibleIndex|testMonitorRefreshOnlyRedraws|PTYTerminalProcessTests|testDeferredTerminal|PaneScrollingTests|ScratchFolderCleanupServiceTests|FolderAccessGrantServiceTests|testUnrelatedFolderSelectionDoesNotAuthorizeRequestedDirectory|AuthorizedFolderSelectionCoordinatorTests|testTerminalCommandUsesGrantedWorkingDirectoryOutsideSandboxRoot'
+        run: swift test --filter 'AboutWindowUITests|NavigationHistoryTests|testVisibleIndex|testMonitorRefreshOnlyRedraws|PTYTerminalProcessTests|testDeferredTerminal|PaneScrollingTests|ScratchFolderCleanupServiceTests|FolderAccessGrantServiceTests|testUnrelatedFolderSelectionDoesNotAuthorizeRequestedDirectory|AuthorizedFolderSelectionCoordinatorTests|testTerminalCommandUsesGrantedWorkingDirectoryOutsideSandboxRoot'
 
       - name: Package universal app
         env:
           VERSION: ${{ steps.metadata.outputs.version }}
+          BUILD_NUMBER: ${{ steps.metadata.outputs.build_number }}
         run: |
           set -euo pipefail
           ./scripts/build_release_app.sh --local-unsigned
@@ -69,12 +75,14 @@ jobs:
           done
           mkdir -p artifacts/draft
           plutil -replace CFBundleShortVersionString -string "$VERSION" "$app/Contents/Info.plist"
+          plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$app/Contents/Info.plist"
           archive="PulseFiles-$VERSION-macOS-universal-unsigned.zip"
           ditto -c -k --keepParent "$app" "artifacts/draft/$archive"
           cd artifacts/draft
           unzip -tq "$archive"
           unzip -p "$archive" PulseFiles.app/Contents/Info.plist > "$RUNNER_TEMP/archived.plist"
           test "$(plutil -extract CFBundleShortVersionString raw "$RUNNER_TEMP/archived.plist")" = "$VERSION"
+          test "$(plutil -extract CFBundleVersion raw "$RUNNER_TEMP/archived.plist")" = "$BUILD_NUMBER"
           shasum -a 256 "$archive" > "$archive.sha256"
 
       - uses: actions/upload-artifact@v4
@@ -98,9 +106,20 @@ jobs:
       - name: Create draft with ZIP and checksum
         env:
           VERSION: ${{ needs.build.outputs.version }}
+          BUILD_NUMBER: ${{ needs.build.outputs.build_number }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="unsigned-universal-$VERSION-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" assets/* --draft --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "PulseFiles $VERSION unsigned universal build (${GITHUB_SHA:0:7})" \
-            --notes "Development build for Intel and Apple Silicon. Built without Developer ID signing or notarization from commit $GITHUB_SHA."
+          set -euo pipefail
+          tag="v${VERSION}-build.${BUILD_NUMBER}"
+          archive="PulseFiles-$VERSION-macOS-universal-unsigned.zip"
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat > "$notes" <<EOF
+          Download **$archive** and unzip it to get PulseFiles for macOS 13 or later.
+          The same app runs on Intel and Apple Silicon Macs.
+
+          This unsigned testing build appears in **About PulseFiles** as **Version $VERSION (build $BUILD_NUMBER)**.
+          The accompanying \`$archive.sha256\` file contains the ZIP's SHA-256 checksum.
+          EOF
+          gh release create "$tag" "assets/$archive" "assets/$archive.sha256" --draft --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "PulseFiles $VERSION for macOS (build $BUILD_NUMBER)" \
+            --notes-file "$notes"

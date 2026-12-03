@@ -419,6 +419,7 @@ final class FilePaneViewModelTests: XCTestCase {
 
         XCTAssertEqual(viewModel.visibleItems.map(\.displayName), ["Retained.txt", "Unreadable.txt"])
         XCTAssertEqual(viewModel.partialRefreshFailure?.failures.map(\.url), [unreadable.url])
+        XCTAssertNil(viewModel.completeComparisonListing)
         XCTAssertTrue(viewModel.isPartialRefreshRetryScheduled)
         XCTAssertNil(viewModel.errorMessage)
     }

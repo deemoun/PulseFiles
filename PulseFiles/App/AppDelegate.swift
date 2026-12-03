@@ -247,8 +247,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    func makeAboutWindow() -> NSWindow {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+    func makeAboutWindow(info: [String: Any] = Bundle.main.infoDictionary ?? [:]) -> NSWindow {
+        let versionText: String
+        if let version = info["CFBundleShortVersionString"] as? String, !version.isEmpty {
+            if let build = info["CFBundleVersion"] as? String, !build.isEmpty {
+                versionText = "Version %@ (build %@)".localized(with: version, build)
+            } else {
+                versionText = "Version %@".localized(with: version)
+            }
+        } else {
+            versionText = "Development build".localized
+        }
         let contentView = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 590))
         contentView.wantsLayer = true
         contentView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
@@ -263,7 +272,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nameLabel.alignment = .center
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let versionLabel = NSTextField(labelWithString: "Version %@".localized(with: version))
+        let versionLabel = NSTextField(labelWithString: versionText)
+        versionLabel.setAccessibilityIdentifier("about.version")
         versionLabel.font = .systemFont(ofSize: 13, weight: .regular)
         versionLabel.textColor = .secondaryLabelColor
         versionLabel.alignment = .center
@@ -494,6 +504,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         submenu.addItem(menuItem("Parent Folder".localized, action: #selector(MainWindowViewController.menuParent(_:)), command: .parent))
         submenu.addItem(menuItem("Go to Folder…".localized, action: #selector(MainWindowViewController.menuGoToFolder(_:)), command: .goToFolder))
         submenu.addItem(menuItem("Quick Locations…".localized, action: #selector(MainWindowViewController.menuQuickLocations(_:)), command: .quickLocations))
+        submenu.addItem(menuItem("Directory Tree".localized, action: #selector(MainWindowViewController.menuDirectoryTree(_:)), command: .directoryTree))
+        submenu.addItem(menuItem("Keyboard Command Guide".localized, action: #selector(MainWindowViewController.menuCommandGuide(_:)), command: .commandGuide))
         submenu.addItem(menuItem("Search This Folder…".localized, action: #selector(MainWindowViewController.menuSearchDescendants(_:)), command: .searchDescendants))
         submenu.addItem(.separator())
         submenu.addItem(menuItem("Home".localized, action: #selector(MainWindowViewController.menuHome(_:)), command: .home))
@@ -508,6 +520,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSMenuItem()
         let submenu = NSMenu(title: "Command".localized)
         submenu.addItem(menuItem("Switch Pane".localized, action: #selector(MainWindowViewController.menuSwitchPane(_:)), command: .switchPane))
+        submenu.addItem(menuItem("Compare Panes".localized, action: #selector(MainWindowViewController.menuComparePanes(_:)), command: .comparePanes))
         submenu.addItem(menuItem("Swap Panes".localized, action: #selector(MainWindowViewController.menuSwapPanes(_:)), command: .swapPanes))
         submenu.addItem(menuItem("Sync Opposite Pane".localized, action: #selector(MainWindowViewController.menuSyncOppositePane(_:)), command: .syncOppositePane))
         submenu.addItem(menuItem("Reveal in Opposite Pane".localized, action: #selector(MainWindowViewController.menuRevealInOppositePane(_:)), command: .revealInOppositePane))

@@ -55,6 +55,18 @@ package final class ArchiveOperationService {
         self.streamHook = streamHook
     }
 
+    /// Reads directory metadata only. Member paths never become filesystem URLs.
+    package func listing(at url: URL) throws -> [(path: String, size: UInt64, isDirectory: Bool)] {
+        try accessPolicy.withValidatedAccess(to: url) {
+            guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                throw ArchiveOperationError.unsupportedFormat
+            }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            return try parse(handle, limits: .default, listingOnly: true).map { ($0.path, $0.size, $0.isDirectory) }
+        }
+    }
+
     package func create(_ request: ArchiveCreateRequest, progressHandler: FileOperationProgressHandler? = nil) async throws -> FileOperationResult {
         guard !request.sources.isEmpty else { throw FileOperationError.emptySelection }
         guard request.format == .zip else { throw ArchiveOperationError.unsupportedFormat }
@@ -208,22 +220,33 @@ package final class ArchiveOperationService {
         }
     }
 
-    private func parse(_ file: FileHandle, limits: ArchiveSafetyLimits) throws -> [Entry] {
+    private func parse(_ file: FileHandle, limits: ArchiveSafetyLimits, listingOnly: Bool = false) throws -> [Entry] {
         guard limits.maximumExpandedBytes >= 0 else { throw ArchiveOperationError.expandedByteLimitExceeded(limits.maximumExpandedBytes) }
         let length = try file.seekToEnd(); guard length >= 22 else { throw ArchiveOperationError.malformedArchive }
         let tailSize = min(length, 65_557); let tailOffset = length - tailSize; try file.seek(toOffset: tailOffset)
         let tail = try readExactly(file, count: Int(tailSize), point: .extractMetadataRead)
-        guard let relativeEOCD = stride(from: tail.count - 22, through: 0, by: -1).first(where: { tail.u32($0) == 0x06054b50 }) else { throw ArchiveOperationError.malformedArchive }
+        guard let relativeEOCD = stride(from: tail.count - 22, through: 0, by: -1).first(where: { tail.u32($0) == 0x06054b50 && $0 + 22 + Int(tail.u16($0 + 20)) == tail.count }) else { throw ArchiveOperationError.malformedArchive }
         let count = Int(tail.u16(relativeEOCD + 10)); guard count <= limits.maximumItemCount else { throw ArchiveOperationError.itemLimitExceeded(limits.maximumItemCount) }
         var cursor = UInt64(tail.u32(relativeEOCD + 16)), total: UInt64 = 0, outputs = Set<String>(), result: [Entry] = []
+        let centralEnd = tailOffset + UInt64(relativeEOCD)
+        if listingOnly {
+            guard tail.u16(relativeEOCD + 4) == 0, tail.u16(relativeEOCD + 6) == 0,
+                  tail.u16(relativeEOCD + 8) == count, count < Int(UInt16.max),
+                  cursor + UInt64(tail.u32(relativeEOCD + 12)) == centralEnd,
+                  centralEnd - cursor <= 8 * 1024 * 1024 else { throw ArchiveOperationError.unsupportedFormat }
+        }
         for _ in 0..<count {
+            try Task.checkCancellation()
             try file.seek(toOffset: cursor); let fixed = try readExactly(file, count: 46, point: .extractMetadataRead)
             guard fixed.u32(0) == 0x02014b50 else { throw ArchiveOperationError.malformedArchive }
             let flags = fixed.u16(8), method = fixed.u16(10), crc = fixed.u32(16), size = UInt64(fixed.u32(24))
             let nameLength = Int(fixed.u16(28)), extra = Int(fixed.u16(30)), comment = Int(fixed.u16(32)), external = fixed.u32(38), local = UInt64(fixed.u32(42))
-            guard flags & 1 == 0, method == 0 else { throw ArchiveOperationError.unsupportedFormat }
+            guard flags & 1 == 0, (method == 0 || (listingOnly && method == 8)) else { throw ArchiveOperationError.unsupportedFormat }
             let name = try readExactly(file, count: nameLength, point: .extractMetadataRead)
             guard let path = String(data: name, encoding: .utf8) else { throw ArchiveOperationError.unsupportedFormat }
+            if listingOnly, path.contains("//") || path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
+                throw ArchiveOperationError.unsafePath(path)
+            }
             try validate(path, limits: limits); let normalized = path.hasSuffix("/") ? String(path.dropLast()) : path
             let key = normalized.precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             guard outputs.insert(key).inserted else { throw ArchiveOperationError.duplicateOutputPath(path) }
@@ -232,10 +255,12 @@ package final class ArchiveOperationService {
             try file.seek(toOffset: local); let localHeader = try readExactly(file, count: 30, point: .extractMetadataRead)
             guard localHeader.u32(0) == 0x04034b50 else { throw ArchiveOperationError.malformedArchive }
             var dataOffset = try add(local, 30); dataOffset = try add(dataOffset, UInt64(localHeader.u16(26))); dataOffset = try add(dataOffset, UInt64(localHeader.u16(28)))
-            guard dataOffset <= length, size <= length - dataOffset else { throw ArchiveOperationError.malformedArchive }
+            let storedBytes = listingOnly ? UInt64(fixed.u32(20)) : size
+            guard dataOffset <= length, storedBytes <= length - dataOffset else { throw ArchiveOperationError.malformedArchive }
             result.append(.init(path: normalized, dataOffset: dataOffset, size: size, crc: crc, isDirectory: path.hasSuffix("/")))
             cursor = try add(cursor, UInt64(46 + nameLength + extra + comment)); guard cursor <= length else { throw ArchiveOperationError.malformedArchive }
         }
+        if listingOnly, cursor != centralEnd { throw ArchiveOperationError.malformedArchive }
         return result
     }
 

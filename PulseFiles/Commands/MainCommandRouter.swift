@@ -116,7 +116,7 @@ package struct MainCommandRouter {
             return .activePane(command: command, pane: state.activePaneID, urls: [])
         case .switchPane:
             return .switchPane(to: state.activePaneID.opposite)
-        case .swapPanes, .syncOppositePane:
+        case .comparePanes, .swapPanes, .syncOppositePane:
             guard !state.isSinglePaneMode else { return .disabled(command: command, reason: .noOppositePane) }
             return .dualPane(command: command, activePane: state.activePaneID, oppositePane: state.inactivePane.id)
         case .revealInOppositePane:

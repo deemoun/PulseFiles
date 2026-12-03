@@ -74,6 +74,31 @@ archive includes the build and packaging scripts needed to produce the release.
 The tagged source remains available alongside the binary for as long as the
 binary is offered.
 
+## Browsing folders and ZIP files
+
+Open a ZIP with Return or a double-click to inspect its folders, filenames and
+uncompressed sizes in a read-only sheet. Stored and Deflate ZIP entries are
+supported for browsing. Return expands or collapses the selected folder,
+Backspace goes to its parent and Escape returns to the pane. Open With still
+lets you choose an external application.
+
+Option-Command-T opens the active pane’s Directory Tree. Use Right and Left
+to expand and collapse folders, then Return to open the selected folder.
+Shift-Command-K opens the Keyboard Command Guide. Press 3 for Viewer, 5 for
+Copy, 6 for Move, or T for Directory Tree. Escape dismisses either sheet.
+
+Choose **Command → Compare Panes** (Option-Shift-Command-C) to compare the two loaded
+folder listings by exact name, type, size and modification time. Both listings
+must be complete. Name filters are ignored; hidden entries are included when
+both panes show them. Select a regular-file pair and choose **Verify File
+Contents** to compare the current bytes. Closing the sheet or changing the
+selection cancels verification. Pane marks and navigation are preserved.
+
+**About PulseFiles** displays the version and build number embedded in the app.
+Universal CI builds use the selected version (or `release/VERSION` for
+`latest`) and identify the build as the workflow run number followed by its
+attempt, such as `57.2`. Local packaged builds use the repository build number.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |

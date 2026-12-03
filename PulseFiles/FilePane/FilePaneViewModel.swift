@@ -124,6 +124,12 @@ package final class FilePaneViewModel {
     }
 
 
+    package var completeComparisonListing: [FileItem]? {
+        guard case let .loaded(_, directory) = loadCoordinator.state, directory == currentDirectory,
+              pendingRefreshGeneration == nil, partialRefreshFailure == nil, loadFailure == nil else { return nil }
+        return items
+    }
+
     package var currentDirectory: URL { state.currentDirectory }
     /// Identifies the directory load currently represented by the pane state.
     package var loadGeneration: Int { activeLoadID }
@@ -164,7 +170,7 @@ package final class FilePaneViewModel {
         guard !query.isEmpty else { return items }
         guard quickSearchPresentation == .filterMatches else { return items }
         if let cachedVisibleItems { return cachedVisibleItems }
-        let matches = items.filter { QuickSearchMatcher.match(query, in: $0.filename, mode: quickSearchMatchMode) != nil }
+        let matches = QuickSearchMatcher.filter(items, query: query, mode: quickSearchMatchMode)
         cachedVisibleItems = matches
         return matches
     }

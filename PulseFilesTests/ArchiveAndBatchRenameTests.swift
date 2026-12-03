@@ -7,6 +7,27 @@ import XCTest
 import PulseFilesServices
 
 final class ArchiveAndBatchRenameTests: XCTestCase {
+    func testReadOnlyListingOfDeflatedZIPValidatesAccessAndReadsOnlyMetadata() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let archive = root.appendingPathComponent("fixture.zip")
+        let bytes = try XCTUnwrap(Data(base64Encoded: "UEsDBBQAAAAIAJeQgl1j8NdICwAAAAAEAAAPAAAAZG9jcy9yZWFkbWUudHh0q6gYBaNgFIxUAABQSwECFAMUAAAACACXkIJdY/DXSAsAAAAABAAADwAAAAAAAAAAAAAAgAEAAAAAZG9jcy9yZWFkbWUudHh0UEsFBgAAAAABAAEAPQAAADgAAAAAAA=="))
+        try bytes.write(to: archive)
+        let policy = SandboxFileAccessPolicy(isEnabled: true, rootURL: root)
+        let service = ArchiveOperationService(accessPolicy: policy, streamHook: { point, _ in
+            XCTAssertEqual(point, .extractMetadataRead)
+        })
+        let items = try service.listing(at: archive)
+        XCTAssertEqual(items.map(\.path), ["docs/readme.txt"])
+        XCTAssertEqual(items.first?.size, 1024)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["fixture.zip"])
+        let denied = ArchiveOperationService(accessPolicy: .init(isEnabled: true, rootURL: root.appendingPathComponent("other")))
+        XCTAssertThrowsError(try denied.listing(at: archive))
+        try bytes.dropLast().write(to: archive)
+        XCTAssertThrowsError(try service.listing(at: archive))
+    }
+
     func testLargeEntryStreamsThroughConfiguredBoundedBuffer() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

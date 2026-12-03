@@ -57,12 +57,15 @@ package enum MainCommand: CaseIterable, Equatable {
     case parent
     case goToFolder
     case quickLocations
+    case directoryTree
+    case commandGuide
     case searchDescendants
     case home
     case downloads
     case applications
     case scratchDirectory
     case switchPane
+    case comparePanes
     case swapPanes
     case syncOppositePane
     case revealInOppositePane

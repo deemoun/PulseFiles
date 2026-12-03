@@ -702,6 +702,10 @@ final class MainWindowViewController: NSViewController, WorkflowWindowProviding,
             promptForGoToFolder()
         case .quickLocations:
             presentQuickLocations()
+        case .directoryTree:
+            showDirectoryTree()
+        case .commandGuide:
+            showCommandGuide()
         case .searchDescendants:
             promptForDescendantSearch()
         case .home, .downloads, .applications:
@@ -710,6 +714,17 @@ final class MainWindowViewController: NSViewController, WorkflowWindowProviding,
             performScratchDirectoryCommand(useInactive: NSEvent.modifierFlags.contains(.option))
         case .switchPane:
             assertionFailure("Switch-pane commands must execute a typed switchPane route")
+        case .comparePanes:
+            guard let window = view.window else { return }
+            guard accessPolicy.canAccess(leftPane.currentDirectory), accessPolicy.canAccess(rightPane.currentDirectory),
+                  let left = leftPane.viewModel.completeComparisonListing,
+                  let right = rightPane.viewModel.completeComparisonListing else {
+                showError(message: "Compare Panes".localized, detail: "Both panes need complete, accessible listings. Refresh and try again.".localized)
+                return
+            }
+            ComparisonSheet.present(in: window, left: left, right: right,
+                                    includeHidden: leftPane.showsHiddenFiles && rightPane.showsHiddenFiles,
+                                    policy: accessPolicy)
         case .swapPanes:
             swapPaneLogicalStates()
         case .syncOppositePane:
@@ -1266,11 +1281,51 @@ extension MainWindowViewController {
     }
 
     private func openFile(_ fileURL: URL, with applicationURL: URL?) {
+        if applicationURL == nil, fileURL.pathExtension.lowercased() == "zip", let window = view.window {
+            let service = ArchiveOperationService(accessPolicy: accessPolicy)
+            NavigationBrowser.showArchive(fileURL, in: window, service: service)
+            return
+        }
         Task { do {
             try await openFileCoordinator.open(fileURL, with: applicationURL)
         } catch {
             showError(message: "Could Not Open File".localized, detail: error.localizedDescription)
         } }
+    }
+
+    private func showDirectoryTree() {
+        guard let window = view.window else { return }
+        let pane = targetPane()
+        let hidden = pane.showsHiddenFiles
+        NavigationBrowser.showTree(pane.currentDirectory, in: window, children: { [accessPolicy, fileSystem] url in
+            try await accessPolicy.withValidatedAccess(to: url) {
+                let result = try await fileSystem.contentsOfDirectory(at: url, includingHidden: hidden, sort: .init())
+                guard result.isComplete else { throw CocoaError(.fileReadUnknown) }
+                return result.items.filter { $0.isDirectory && !$0.isSymbolicLink && !$0.iconKey.isAlias }.map(\.url)
+            }
+        }, open: { [weak pane, accessPolicy] url in
+            guard accessPolicy.canAccess(url) else { NSSound.beep(); return }
+            pane?.navigate(to: url)
+        })
+    }
+
+    private func showCommandGuide() {
+        guard let window = view.window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "Keyboard Command Guide".localized
+        let choices: [(String, String, MainCommand)] = [("3", "Viewer", .viewer), ("5", "Copy", .copy),
+                                                       ("6", "Move", .move), ("T", "Directory Tree", .directoryTree)]
+        for (key, title, command) in choices {
+            let button = alert.addButton(withTitle: key + "  " + title.localized)
+            button.keyEquivalent = key.lowercased()
+            if case .disabled = commandRouteForValidation(command) { button.isEnabled = false }
+        }
+        alert.addButton(withTitle: "Cancel".localized).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { [weak self] response in
+            let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            guard choices.indices.contains(index) else { return }
+            self?.forwardMenuCommand(choices[index].2)
+        }
     }
 
     private func promptForGoToFolder() {
@@ -1754,6 +1809,8 @@ extension MainWindowViewController {
     @objc func menuParent(_ sender: Any?) { forwardMenuCommand(.parent) }
     @objc func menuGoToFolder(_ sender: Any?) { forwardMenuCommand(.goToFolder) }
     @objc func menuQuickLocations(_ sender: Any?) { forwardMenuCommand(.quickLocations) }
+    @objc func menuDirectoryTree(_ sender: Any?) { forwardMenuCommand(.directoryTree) }
+    @objc func menuCommandGuide(_ sender: Any?) { forwardMenuCommand(.commandGuide) }
     @objc func menuSearchDescendants(_ sender: Any?) { forwardMenuCommand(.searchDescendants) }
     @objc func menuHome(_ sender: Any?) { forwardMenuCommand(.home) }
     @objc func menuDownloads(_ sender: Any?) { forwardMenuCommand(.downloads) }
@@ -1762,6 +1819,7 @@ extension MainWindowViewController {
     @objc func menuSwitchPane(_ sender: Any?) { forwardMenuCommand(.switchPane) }
     @objc func menuFocusLeftPane(_ sender: Any?) { focusPane(.left) }
     @objc func menuFocusRightPane(_ sender: Any?) { focusPane(.right) }
+    @objc func menuComparePanes(_ sender: Any?) { forwardMenuCommand(.comparePanes) }
     @objc func menuSwapPanes(_ sender: Any?) { forwardMenuCommand(.swapPanes) }
     @objc func menuSyncOppositePane(_ sender: Any?) { forwardMenuCommand(.syncOppositePane) }
     @objc func menuRevealInOppositePane(_ sender: Any?) { forwardMenuCommand(.revealInOppositePane) }
@@ -1873,11 +1931,14 @@ private extension MainCommand {
         case #selector(MainWindowViewController.menuForward(_:)): self = .forward
         case #selector(MainWindowViewController.menuParent(_:)): self = .parent
         case #selector(MainWindowViewController.menuGoToFolder(_:)): self = .goToFolder
+        case #selector(MainWindowViewController.menuDirectoryTree(_:)): self = .directoryTree
+        case #selector(MainWindowViewController.menuCommandGuide(_:)): self = .commandGuide
         case #selector(MainWindowViewController.menuSearchDescendants(_:)): self = .searchDescendants
         case #selector(MainWindowViewController.menuHome(_:)): self = .home
         case #selector(MainWindowViewController.menuDownloads(_:)): self = .downloads
         case #selector(MainWindowViewController.menuApplications(_:)): self = .applications
         case #selector(MainWindowViewController.menuSwitchPane(_:)): self = .switchPane
+        case #selector(MainWindowViewController.menuComparePanes(_:)): self = .comparePanes
         case #selector(MainWindowViewController.menuSwapPanes(_:)): self = .swapPanes
         case #selector(MainWindowViewController.menuSyncOppositePane(_:)): self = .syncOppositePane
         case #selector(MainWindowViewController.menuRevealInOppositePane(_:)): self = .revealInOppositePane
