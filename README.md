@@ -6,6 +6,8 @@ PulseFiles is a keyboard-first file manager for macOS. Open a source folder on t
   <img src="PulseFiles/Resources/PulseFilesAppIconSource.png" alt="PulseFiles app icon" width="128">
 </p>
 
+![PulseFiles showing the Pictures and home folders side by side, with the Inspector displaying details for the selected folder.](docs/images/pulsefiles-dual-pane.png)
+
 ## Install
 
 PulseFiles requires **macOS 13 Ventura or later**. The universal app runs on Intel and Apple Silicon Macs.
