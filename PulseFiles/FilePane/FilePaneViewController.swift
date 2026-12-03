@@ -150,19 +150,36 @@ package final class FilePaneViewController: NSViewController {
     }
 
     package var canNavigateToParent: Bool {
-        parentURL != viewModel.currentDirectory && viewModel.canNavigate(to: parentURL)
+        checkedDirectory == currentDirectory && parentAllowed
     }
 
     private(set) var canShowParentRow = false
+    private var checkedDirectory: URL?
+    private var parentAllowed = false
+    private(set) var parentCheck: Task<Void, Never>?
 
-    private func parentRowVisibility() -> Bool {
-        guard viewModel.searchQuery.isEmpty, parentURL != currentDirectory else { return false }
+    private func checkParent(force: Bool = false) {
+        let directory = currentDirectory
+        guard force || checkedDirectory != directory else { return }
+        parentCheck?.cancel()
+        if checkedDirectory != directory { parentAllowed = false }
+        checkedDirectory = directory
+        let parent = parentURL
+        guard parent != directory else { parentAllowed = false; return }
         viewModel.renderingMetrics?.parentChecks += 1
-        return viewModel.canNavigate(to: parentURL)
+        parentCheck = Task { [weak self, viewModel] in
+            guard !Task.isCancelled else { return }
+            let allowed = await viewModel.checkNavigationAccess(to: parent)
+            guard !Task.isCancelled, let self, self.currentDirectory == directory else { return }
+            self.parentAllowed = allowed
+            if self.canShowParentRow != (allowed && viewModel.searchQuery.isEmpty) {
+                self.requestTableReload()
+            }
+        }
     }
 
     @objc private func refreshParentAccess() {
-        if canShowParentRow != parentRowVisibility() { requestTableReload() }
+        checkParent(force: true)
     }
 
     func recordCellReuse(_ reused: Bool) {
@@ -733,7 +750,8 @@ package final class FilePaneViewController: NSViewController {
         // NSTableView otherwise preserves row indexes across reloads, which can
         // silently attach marks to different URLs after sorting or navigation.
         tableView.deselectAll(nil)
-        canShowParentRow = parentRowVisibility()
+        checkParent()
+        canShowParentRow = canNavigateToParent && viewModel.searchQuery.isEmpty
         tableView.reloadData()
         if syntheticFocusedDestination == .parent, !canShowParentRow {
             syntheticFocusedDestination = nil
@@ -846,7 +864,7 @@ package final class FilePaneViewController: NSViewController {
         statusView.configure(
             items: viewModel.visibleItems,
             selectedItems: selectedItems,
-            isLoading: viewModel.isLoading,
+            isLoading: viewModel.showsLoadingIndicator,
             errorMessage: viewModel.errorMessage,
             partialRefreshFailure: viewModel.partialRefreshFailure,
             isPartialRefreshRetryScheduled: viewModel.isPartialRefreshRetryScheduled,
@@ -857,7 +875,7 @@ package final class FilePaneViewController: NSViewController {
 
     package func configureContentOverlay() {
         overlayCoordinator.render(.init(
-            paneID: paneID, isLoading: viewModel.isLoading, visibleItems: viewModel.visibleItems,
+            paneID: paneID, isLoading: viewModel.showsLoadingIndicator, visibleItems: viewModel.visibleItems,
             errorMessage: viewModel.errorMessage, actions: contentOverlayActions()
         ))
     }
@@ -869,7 +887,7 @@ package final class FilePaneViewController: NSViewController {
     package func contentOverlayActions() -> [PaneStatusView.Action] {
         var actions = recoveryActions()
         guard viewModel.visibleItems.isEmpty,
-              !viewModel.isLoading,
+              !viewModel.showsLoadingIndicator,
               viewModel.errorMessage == nil,
               canNavigateToParent else {
             return actions
@@ -928,12 +946,12 @@ package final class FilePaneViewController: NSViewController {
         return []
     }
 
-    package func chooseRecoveryDirectory() {
+    package func chooseRecoveryDirectory(initialDirectory: URL? = nil, requireGrant: Bool = false) {
         let window = view.window
         let request = FolderSelectionRequest(
             prompt: "Choose".localized,
-            initialDirectory: viewModel.currentDirectory,
-            acceptsExistingAccessibleURL: true,
+            initialDirectory: initialDirectory ?? viewModel.currentDirectory,
+            acceptsExistingAccessibleURL: !requireGrant,
             presentingWindow: window
         )
         authorizedFolderSelection.selectFolder(for: request) { [weak self] result in

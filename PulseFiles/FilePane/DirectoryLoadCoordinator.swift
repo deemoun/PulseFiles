@@ -48,6 +48,7 @@ package final class DirectoryLoadCoordinator {
     private let timeout: TimeInterval
     private var nextGeneration = 0
     private var task: Task<Void, Never>?
+    private var cacheWrite: Task<Void, Never>?
     private var watchdog: Task<Void, Never>?
     private var retry: Task<Void, Never>?
 
@@ -67,18 +68,26 @@ package final class DirectoryLoadCoordinator {
 
     deinit {
         task?.cancel()
+        cacheWrite?.cancel()
         watchdog?.cancel()
         retry?.cancel()
         monitor.onChange = nil
         monitor.stop()
     }
 
-    package func invalidate(_ directory: URL) { snapshotCache.invalidate(directory: directory) }
-    package func clearCache() { snapshotCache.clear() }
+    package func invalidate(_ directory: URL) {
+        cacheWrite?.cancel()
+        snapshotCache.invalidate(directory: directory)
+    }
+    package func clearCache() {
+        cacheWrite?.cancel()
+        snapshotCache.clear()
+    }
     package func stopMonitoring() { monitor.stop() }
     package func monitor(_ directory: URL) { monitor.startMonitoring(directory) }
     package func cancel() {
         task?.cancel()
+        cacheWrite?.cancel()
         watchdog?.cancel()
         retry?.cancel()
         task = nil
@@ -120,9 +129,16 @@ package final class DirectoryLoadCoordinator {
                         }
                         return try await fs.contentsOfDirectory(at: request.directory, includingHidden: request.includeHidden, sort: request.sort)
                     }
+                    try Task.checkCancellation()
                     if result.isComplete {
-                        let metadata = try await policy.withValidatedAccess(to: request.directory) { try await fs.directorySnapshotMetadata(at: request.directory) }
-                        cache.store(result.items, metadata: metadata, for: key)
+                        self?.cacheWrite = Task(priority: .utility) { [weak self] in
+                            guard !Task.isCancelled,
+                                  let metadata = try? await policy.withValidatedAccess(to: request.directory, {
+                                      try await fs.metadataForCacheWrite(at: request.directory)
+                                  }),
+                                  !Task.isCancelled, self?.generation == generation else { return }
+                            cache.store(result.items, metadata: metadata, for: key)
+                        }
                     }
                 }
                 guard !Task.isCancelled, let self, self.isCurrent(generation) else { return }

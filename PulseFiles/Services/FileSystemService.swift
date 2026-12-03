@@ -66,14 +66,21 @@ package final class FileSystemService: FileSystemServicing {
 
     package func directorySnapshotMetadata(at url: URL) async throws -> DirectorySnapshotMetadata {
         try accessPolicy.validateAccess(to: url)
-        return try await self.scheduler.submit(priority: .visiblePane) {
-                let values = try url.resourceValues(forKeys: [.fileResourceIdentifierKey, .contentModificationDateKey])
-                let identifier = values.fileResourceIdentifier.map { String(describing: $0) }
-                return DirectorySnapshotMetadata(
-                    resourceIdentifier: identifier,
-                    changeDate: values.contentModificationDate
-                )
+        return try await scheduler.submit(priority: .visiblePane) { try Self.readSnapshotMetadata(at: url) }
+    }
+
+    package func metadataForCacheWrite(at url: URL) async throws -> DirectorySnapshotMetadata {
+        try accessPolicy.validateAccess(to: url)
+        return try await scheduler.submitInspection { token in
+            try token.checkCancellation()
+            return try Self.readSnapshotMetadata(at: url)
         }
+    }
+
+    private static func readSnapshotMetadata(at url: URL) throws -> DirectorySnapshotMetadata {
+        let values = try url.resourceValues(forKeys: [.fileResourceIdentifierKey, .contentModificationDateKey])
+        return DirectorySnapshotMetadata(resourceIdentifier: values.fileResourceIdentifier.map { String(describing: $0) },
+                                         changeDate: values.contentModificationDate)
     }
 
     private func fileItem(for url: URL, in directory: URL) throws -> FileItem {
@@ -89,11 +96,10 @@ package final class FileSystemService: FileSystemServicing {
             .contentModificationDateKey,
             .addedToDirectoryDateKey,
             .contentAccessDateKey,
-            .localizedTypeDescriptionKey,
-            .contentTypeKey,
             .isPackageKey,
             .isAliasFileKey
         ])
+        let presentation = try? url.resourceValues(forKeys: [.localizedTypeDescriptionKey, .contentTypeKey])
         let attributes = try? fileManager.attributesOfItem(atPath: url.path)
         let permissions = attributes?[.posixPermissions] as? Int
         let owner = attributes?[.ownerAccountName] as? String
@@ -115,7 +121,8 @@ package final class FileSystemService: FileSystemServicing {
         let filename = values.name ?? url.lastPathComponent
         let typeDescription = Self.typeDescription(
             for: url,
-            values: values,
+            presentation: presentation,
+            isAlias: values.isAliasFile == true,
             fileType: type,
             isDirectory: isDirectory
         )
@@ -149,7 +156,7 @@ package final class FileSystemService: FileSystemServicing {
             iconKey: FileIconKey(
                 fileType: type,
                 fileExtension: url.pathExtension,
-                contentTypeIdentifier: values.contentType?.identifier,
+                contentTypeIdentifier: presentation?.contentType?.identifier,
                 isAlias: values.isAliasFile == true
             )
         )
@@ -157,18 +164,19 @@ package final class FileSystemService: FileSystemServicing {
 
     private static func typeDescription(
         for url: URL,
-        values: URLResourceValues,
+        presentation: URLResourceValues?,
+        isAlias: Bool,
         fileType: FileItemType,
         isDirectory: Bool
     ) -> String {
-        if let localizedTypeDescription = values.localizedTypeDescription, !localizedTypeDescription.isEmpty {
+        if let localizedTypeDescription = presentation?.localizedTypeDescription, !localizedTypeDescription.isEmpty {
             return localizedTypeDescription
         }
 
         if fileType == .symbolicLink {
             return "Symbolic Link"
         }
-        if values.isAliasFile == true {
+        if isAlias {
             return "Finder Alias (not supported for mutation)"
         }
         if fileType == .package {
@@ -178,7 +186,7 @@ package final class FileSystemService: FileSystemServicing {
             return "Folder"
         }
 
-        if let localizedDescription = values.contentType?.localizedDescription
+        if let localizedDescription = presentation?.contentType?.localizedDescription
             ?? UTType(filenameExtension: url.pathExtension)?.localizedDescription,
             !localizedDescription.isEmpty {
             return localizedDescription

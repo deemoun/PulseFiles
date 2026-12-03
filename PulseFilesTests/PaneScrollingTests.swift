@@ -95,26 +95,74 @@ final class PaneScrollingTests: XCTestCase {
         XCTAssertEqual(model.currentDirectory, directory)
         XCTAssertFalse(model.isLoading)
         NotificationCenter.default.post(name: FolderAccessGrantService.didResolveGrants, object: nil)
-        XCTAssertFalse(pane.canShowParentRow)
+        await waitForParentRow(false, pane: pane)
         policy.denyParent = false
         NotificationCenter.default.post(name: FolderAccessGrantService.didResolveGrants, object: nil)
-        XCTAssertTrue(pane.canShowParentRow)
+        await waitForParentRow(true, pane: pane)
         model.navigate(to: fixture.root)
         while model.isLoading { await Task.yield() }
         XCTAssertFalse(pane.canShowParentRow)
         pane.goParent()
         XCTAssertEqual(model.currentDirectory, fixture.root)
     }
+
+    private func waitForParentRow(_ expected: Bool, pane: FilePaneViewController) async {
+        let deadline = Date().addingTimeInterval(2)
+        while pane.canShowParentRow != expected && Date() < deadline { await Task.yield() }
+        XCTAssertEqual(pane.canShowParentRow, expected)
+    }
+
+    func testLateParentCheckCannotReplaceNewDirectoryDecision() async throws {
+        _ = NSApplication.shared
+        let fixture = try SandboxFixture(testCase: self)
+        let policy = MutableParentPolicy(base: fixture.policy)
+        let entered = expectation(description: "Parent access check started")
+        let finished = expectation(description: "Old parent check finished")
+        let gate = DispatchSemaphore(value: 0)
+        policy.beforeParentCheck = {
+            XCTAssertFalse(Thread.isMainThread)
+            entered.fulfill()
+            _ = gate.wait(timeout: .now() + 3)
+            finished.fulfill()
+        }
+        let fs = TestFileSystem(itemsByDirectory: [fixture.root: [], fixture.allowedDirectory: []])
+        let model = FilePaneViewModel(initialDirectory: fixture.allowedDirectory, fileSystem: fs, accessPolicy: policy)
+        let pane = FilePaneViewController(paneID: .left, viewModel: model, thumbnailLoader: DeferredThumbnailLoader(),
+            fileSystemProbe: FileSystemProbeService(), authorizedFolderSelection: AuthorizedFolderSelectionCoordinator(accessPolicy: fixture.policy, grantService: FolderAccessGrantService.shared),
+            liquidGlassStyle: LiquidGlassStyle(liquidGlassEnabled: false))
+        _ = pane.view
+        pane.performTableReload()
+        let oldCheck = try XCTUnwrap(pane.parentCheck)
+        await fulfillment(of: [entered], timeout: 2)
+        let other = FilePaneViewModel(initialDirectory: fixture.allowedDirectory, fileSystem: fs, accessPolicy: fixture.policy)
+        await withCheckedContinuation { continuation in other.loadCurrentDirectory { continuation.resume() } }
+        model.navigate(to: fixture.root)
+        while model.isLoading { await Task.yield() }
+        gate.signal()
+        await fulfillment(of: [finished], timeout: 2)
+        await oldCheck.value
+        await pane.parentCheck?.value
+        XCTAssertEqual(model.currentDirectory, fixture.root)
+        XCTAssertFalse(pane.canShowParentRow)
+    }
+
 }
 
 private final class MutableParentPolicy: BrowseAccessPolicy {
     let base: SandboxFileAccessPolicy
-    var denyParent = false
+    private let lock = NSLock()
+    private var denied = false
+    var denyParent: Bool { get { lock.withLock { denied } } set { lock.withLock { denied = newValue } } }
+    var beforeParentCheck: (() -> Void)?
     init(base: SandboxFileAccessPolicy) { self.base = base }
     var isEnabled: Bool { base.isEnabled }
     var rootURL: URL { base.rootURL }
     func canAccess(_ url: URL, logDecision: Bool) -> Bool {
-        !(denyParent && url.standardizedFileURL.path == rootURL.standardizedFileURL.path)
+        if !Thread.isMainThread, url == rootURL {
+            let hook = lock.withLock { let hook = beforeParentCheck; beforeParentCheck = nil; return hook }
+            hook?()
+        }
+        return !(denyParent && url.standardizedFileURL.path == rootURL.standardizedFileURL.path)
             && base.canAccess(url, logDecision: logDecision)
     }
     func validateAccess(to url: URL) throws {

@@ -33,6 +33,8 @@ package final class FilePaneViewModel {
     }
     private(set) var items: [FileItem] = [] { didSet { invalidateVisibleItems() } }
     var renderingMetrics: PaneRenderingMetrics? { loadCoordinator.metrics }
+    private var isBackgroundRefresh = false
+    package var showsLoadingIndicator: Bool { isLoading && !isBackgroundRefresh }
     package var isLoading: Bool { loadCoordinator.isLoading }
     private(set) var errorMessage: String?
     private(set) var loadFailure: DirectoryLoadFailure?
@@ -281,6 +283,12 @@ package final class FilePaneViewModel {
         accessPolicy.canAccess(directory)
     }
 
+    func checkNavigationAccess(to directory: URL) async -> Bool {
+        await Task.detached(priority: .userInitiated) { [accessPolicy] in
+            accessPolicy.canAccess(directory)
+        }.value
+    }
+
     package func loadCurrentDirectory(forceRefresh: Bool = false, onLoaded: (() -> Void)? = nil) {
         load(directory: state.currentDirectory, addToHistory: false, forceRefresh: forceRefresh, onLoaded: onLoaded)
     }
@@ -490,7 +498,7 @@ package final class FilePaneViewModel {
         DiagnosticLogger.log(.info, category: "FilePane", "Directory load started: path=\(DiagnosticLogger.sanitizedPath(directory)); includeHidden=\(state.showsHiddenFiles); sort=\(state.sort.key.rawValue); ascending=\(state.sort.ascending)")
         errorMessage = nil
         loadFailure = nil
-        if !backgroundRefresh { onChange?() }
+        isBackgroundRefresh = backgroundRefresh
 
         let previousDirectory = state.currentDirectory
         let previousItems = items
@@ -544,6 +552,7 @@ package final class FilePaneViewModel {
             }
         }
         activeLoadID = loadCoordinator.generation
+        if !backgroundRefresh { onChange?() }
     }
 
     private func finishSuccessfulLoad(

@@ -40,6 +40,13 @@ package struct DirectoryContentsResult {
 package protocol FileSystemServicing: AnyObject {
     func contentsOfDirectory(at url: URL, includingHidden: Bool, sort: FileSortDescriptor) async throws -> DirectoryContentsResult
     func directorySnapshotMetadata(at url: URL) async throws -> DirectorySnapshotMetadata
+    func metadataForCacheWrite(at url: URL) async throws -> DirectorySnapshotMetadata
+}
+
+package extension FileSystemServicing {
+    func metadataForCacheWrite(at url: URL) async throws -> DirectorySnapshotMetadata {
+        try await directorySnapshotMetadata(at: url)
+    }
 }
 
 package enum FileSystemProbeAnswer<Value: Sendable>: Sendable, Equatable where Value: Equatable {
@@ -171,9 +178,20 @@ package protocol SettingsPersisting: AnyObject {
     @discardableResult func writeSettingsJSON() throws -> URL
 }
 package enum StartupDirectorySource: Equatable { case `default`, lastVisited, userSelected }
+package enum StartupDirectoryFailure { case permissionDenied, missingFolder, unavailable }
 package struct StartupDirectoryResolution {
-    package let directory: URL; package let requestedDirectory: URL; package let source: StartupDirectorySource; package let needsAccessRecovery: Bool
-    package init(directory: URL, requestedDirectory: URL, source: StartupDirectorySource, needsAccessRecovery: Bool) { self.directory = directory; self.requestedDirectory = requestedDirectory; self.source = source; self.needsAccessRecovery = needsAccessRecovery }
+    package let directory: URL
+    package let requestedDirectory: URL
+    package let source: StartupDirectorySource
+    package let failure: StartupDirectoryFailure?
+    package var needsAccessRecovery: Bool { failure != nil }
+
+    package init(directory: URL, requestedDirectory: URL, source: StartupDirectorySource, failure: StartupDirectoryFailure?) {
+        self.directory = directory
+        self.requestedDirectory = requestedDirectory
+        self.source = source
+        self.failure = failure
+    }
 }
 package protocol StartupDirectoryResolving: AnyObject {
     func resolution(for pane: PaneID) -> StartupDirectoryResolution

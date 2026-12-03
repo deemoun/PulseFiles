@@ -166,10 +166,6 @@ package actor FileSystemOperationScheduler {
       staleOperations += 1
       work.resume(.failure(CancellationError()))
     } else if running.contains(id), abandoned.insert(id).inserted {
-      // Cooperative inspection work observes this even though the synchronous
-      // detached task itself cannot be forcibly cancelled.
-      // Other operation categories use a no-op cancellation hook.
-      // Locate the running work via a separate hook registry.
       runningCancellation[id]?()
       staleOperations += 1
     }
@@ -184,12 +180,18 @@ package actor FileSystemOperationScheduler {
       guard let index = eligible.max(by: { queue[$0].priority < queue[$1].priority }) else { return }
       let work = queue.remove(at: index)
       running.insert(work.id)
-      runningCancellation[work.id] = work.cancel
       if work.priority == .inspection { runningInspections.insert(work.id) }
-      Task.detached(priority: work.priority == .visiblePane ? .userInitiated : .utility) {
+      let worker = Task.detached(priority: work.priority == .visiblePane ? .userInitiated : .utility) {
         [weak self] in
-        let result = Result { try work.operation() }
+        let result = Result {
+          try Task.checkCancellation()
+          return try work.operation()
+        }
         await self?.finished(work, result: result)
+      }
+      runningCancellation[work.id] = {
+        worker.cancel()
+        work.cancel()
       }
     }
   }

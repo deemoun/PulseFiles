@@ -197,6 +197,13 @@ every enumeration and metadata read, while failures retain prior directory/items
 and history transitions roll back. On a mount change the pane refreshes or falls
 back to a policy-valid directory if its current path vanished.
 
+A fresh enumeration is displayed immediately. Complete listings can populate the
+snapshot cache afterward using a cancellable, low-priority metadata read.
+Reusing a cached listing still requires a successful foreground validation.
+Each pane opens its watcher on a separate serial queue. Changing folders or
+stopping the watcher invalidates pending registrations, including opens that
+are already blocked inside the filesystem.
+
 FilePaneViewController owns exactly one pane and its FilePaneViewModel. It retains
 the pane state machines: URL-backed selection, focused-item identity, navigation
 callbacks, and view-model binding. Focused collaborators adapt AppKit around that
@@ -209,7 +216,7 @@ MainCommand values through the controller callback. Narrow GalleryImageView,
 InlineRenameTextField, and PaneContainerView files contain their view-only behavior.
 All mutation intent, including accepted drops, is sent upward through controller
 callbacks rather than invoking filesystem services. The
-synthetic parent row (..) appears only without an active search filter. Parent,
+synthetic parent row (..) appears only without an active search filter and after a background access check for the current directory. Navigation discards late parent checks. Parent,
 breadcrumb and go-to navigation must remain policy validated so restricted mode
 cannot be escaped through UI affordances. The active pane receives toolbar search;
 Tab switches panes. Single-pane mode hides, but does not discard, the other
@@ -307,7 +314,7 @@ Limits that must remain visible in code and UI:
 | DirectoryMonitor | Watches a folder and asks the view model to reload. |
 | BookmarkService / RecentLocationService | Persist favorites and bounded, de-duplicated recents. |
 | SettingsSnapshot / SettingsRepository | AppKit-free value snapshot plus the sole owner of v1 UserDefaults keys, JSON migration, and atomic import/export. |
-| StartupNavigationService | Resolves saved/startup directories, folder grants, access-policy validation, and safe fallbacks. |
+| StartupNavigationService | Resolves saved directories through the access policy and selects a fallback. For an explicitly configured folder, recovery offers a grant for denied access, a replacement picker for a missing folder, or retry for an unavailable volume. |
 | SettingsService / WindowSessionState | Narrow presentation adapter (including RGBA/NSColor conversion) and per-window, non-persistent UI state. |
 | TerminalService | Computes Experimental Terminal visibility/warning state; never enables it by default. |
 | VolumeDiscoveryService / VolumeChangeMonitor | Mounted-volume snapshots and Workspace mount/unmount updates on main actor. |

@@ -139,7 +139,7 @@ final class SettingsServiceTests: XCTestCase {
         sharedSettings.startupLeftDirectory = granted
 
         XCTAssertFalse(policy.canAccess(granted, logDecision: false))
-        XCTAssertTrue(sharedSettings.startupDirectoryResolution(for: .left).needsAccessRecovery)
+        XCTAssertEqual(sharedSettings.startupDirectoryResolution(for: .left).failure, .permissionDenied)
 
         sharedSettings.folderAccessGrants = [FolderAccessGrant(url: granted, bookmarkData: Data("grant".utf8))]
 
@@ -209,8 +209,14 @@ final class SettingsServiceTests: XCTestCase {
         XCTAssertEqual(resolution.directory, home)
         XCTAssertEqual(resolution.requestedDirectory, protectedFolder)
         XCTAssertEqual(resolution.source, .userSelected)
-        XCTAssertTrue(resolution.needsAccessRecovery)
+        XCTAssertEqual(resolution.failure, .missingFolder)
         XCTAssertEqual(recoveredSettings.startupRightDirectory, protectedFolder)
+    }
+
+    func testDisconnectedStartupVolumeOffersRetry() {
+        let volume = URL(fileURLWithPath: "/Volumes").appendingPathComponent(UUID().uuidString)
+        settings.startupLeftDirectory = volume.appendingPathComponent("Work")
+        XCTAssertEqual(settings.startupDirectoryResolution(for: .left).failure, .unavailable)
     }
 
     func testAccessibleUserSelectedStartupFolderReopensWithoutRecovery() throws {

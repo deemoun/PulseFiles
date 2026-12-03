@@ -203,21 +203,29 @@ final class SandboxFileAccessPolicyTests: XCTestCase {
     func testDisabledSandboxModeAllowsBroaderAccessOnlyThroughPolicy() async throws {
         let fixture = try SandboxFixture(testCase: self)
         let externalFile = try fixture.externalFile(contents: "external")
-        let unrestrictedService = FileOperationService(fileManager: .default, accessPolicy: fixture.unrestrictedPolicy)
+        let unrestrictedService = FileOperationService(
+            fileManager: .default, accessPolicy: fixture.unrestrictedPolicy,
+            destinationCapacityProvider: { _ in Int64.max },
+            replacementDirectoryProvider: { _ in try fixture.temporaryDirectory.folder("Replacement") },
+            stagingRegistry: StagingOwnershipRegistry(url: fixture.root.appendingPathComponent("registry.json"))
+        )
 
-        XCTAssertFalse(fixture.policy.canAccess(externalFile))
-        XCTAssertThrowsError(try fixture.policy.validateAccess(to: externalFile))
-
-        XCTAssertTrue(fixture.unrestrictedPolicy.canAccess(externalFile))
-        XCTAssertNoThrow(try fixture.unrestrictedPolicy.validateAccess(to: externalFile))
+        let request = FileOperationRequest(sources: [externalFile], destinationDirectory: fixture.allowedDirectory)
+        do {
+            _ = try await fixture.fileOperationService().copy(request, conflictHandler: { _ in .replace }, progressHandler: nil)
+            XCTFail("Restricted copy should reject the external source")
+        } catch SandboxAccessError.outsideExperimentalSandbox(let denied) {
+            XCTAssertEqual(denied, externalFile)
+        }
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: fixture.allowedDirectory.path).isEmpty)
 
         let result = try await unrestrictedService.copy(
-            FileOperationRequest(sources: [externalFile], destinationDirectory: fixture.allowedDirectory),
+            request,
             conflictHandler: { _ in .replace },
             progressHandler: nil
         )
 
-        XCTAssertTrue(result.succeededCompletely)
+        XCTAssertTrue(result.succeededCompletely, "\(result.failedItems.map { $0.error })")
         XCTAssertEqual(try String(contentsOf: fixture.allowedDirectory.appendingPathComponent(externalFile.lastPathComponent)), "external")
     }
 

@@ -54,7 +54,10 @@ final class TestFileSystem: FileSystemServicing {
         )
     }
 
+    var beforeMetadataRead: ((URL) async -> Void)?
+
     func directorySnapshotMetadata(at url: URL) async throws -> DirectorySnapshotMetadata {
+        await beforeMetadataRead?(url)
         if let error = metadataErrorsByDirectory[url] { throw error }
         return metadataByDirectory[url] ?? DirectorySnapshotMetadata(resourceIdentifier: url.path, changeDate: .distantPast)
     }

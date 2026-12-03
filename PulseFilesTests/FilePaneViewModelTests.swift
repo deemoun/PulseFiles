@@ -24,9 +24,11 @@ final class FilePaneViewModelTests: XCTestCase {
         try grants.grantAccess(to: sandbox.externalDirectory)
         let policy = SandboxFileAccessPolicy(isEnabled: true, rootURL: sandbox.root, grantService: grants)
         let fileSystem = ScopeAssertingFileSystem { activeScopes > 0 }
-        let viewModel = FilePaneViewModel(initialDirectory: sandbox.externalDirectory, fileSystem: fileSystem, accessPolicy: policy)
+        let cache = DirectorySnapshotCache()
+        let viewModel = FilePaneViewModel(initialDirectory: sandbox.externalDirectory, fileSystem: fileSystem, accessPolicy: policy, snapshotCache: cache)
 
         await load(viewModel)
+        await waitForSnapshot(cache, directory: viewModel.currentDirectory)
 
         XCTAssertTrue(fileSystem.allReadsHadActiveScope)
         XCTAssertEqual(activeScopes, 0)
@@ -39,6 +41,7 @@ final class FilePaneViewModelTests: XCTestCase {
         await load(fixture.viewModel)
 
         XCTAssertEqual(fixture.viewModel.currentDirectory, fixture.root)
+        XCTAssertNil(fixture.viewModel.partialRefreshFailure, String(describing: fixture.viewModel.partialRefreshFailure?.failures.map(\.error)))
         XCTAssertEqual(fixture.viewModel.visibleItems.map(\.displayName), ["Documents", "Welcome.txt"])
         XCTAssertFalse(fixture.viewModel.isLoading)
         XCTAssertNil(fixture.viewModel.errorMessage)
@@ -222,14 +225,16 @@ final class FilePaneViewModelTests: XCTestCase {
             fileSystem: fileSystem,
             accessPolicy: sandbox.policy
         )
-        var changeCount = 0
-        viewModel.onChange = { changeCount += 1 }
+        var loadingStates: [Bool] = []
+        viewModel.onChange = { loadingStates.append(viewModel.showsLoadingIndicator) }
 
         viewModel.loadCurrentDirectory()
         await waitUntilLoaded(viewModel)
 
         XCTAssertFalse(viewModel.isLoading)
-        XCTAssertGreaterThanOrEqual(changeCount, 2)
+        XCTAssertEqual(loadingStates.first, true)
+        XCTAssertEqual(loadingStates.last, false)
+        viewModel.onChange = nil
         XCTAssertNil(viewModel.errorMessage)
         XCTAssertNil(viewModel.loadFailure)
         XCTAssertTrue(viewModel.visibleItems.isEmpty)
@@ -288,6 +293,8 @@ final class FilePaneViewModelTests: XCTestCase {
         model.onTabsChanged = { navigationEvents += 1 }
 
         model.reloadAfterExternalDirectoryChange()
+        XCTAssertTrue(model.isLoading)
+        XCTAssertFalse(model.showsLoadingIndicator)
         await waitUntilLoaded(model)
         XCTAssertEqual(redraws, 0)
         fs.setItems([TestFileSystem.item(named: "same.txt", in: directory, size: 2)], for: directory, delay: 0)
@@ -372,9 +379,11 @@ final class FilePaneViewModelTests: XCTestCase {
         let sandbox = try SandboxFixture(testCase: self)
         let fileSystem = TestFileSystem()
         fileSystem.setItems([TestFileSystem.item(named: "Cached.txt", in: sandbox.allowedDirectory)], for: sandbox.allowedDirectory)
-        let viewModel = FilePaneViewModel(initialDirectory: sandbox.allowedDirectory, fileSystem: fileSystem, accessPolicy: sandbox.policy)
+        let cache = DirectorySnapshotCache()
+        let viewModel = FilePaneViewModel(initialDirectory: sandbox.allowedDirectory, fileSystem: fileSystem, accessPolicy: sandbox.policy, snapshotCache: cache)
 
         await load(viewModel)
+        await waitForSnapshot(cache, directory: viewModel.currentDirectory)
         await load(viewModel)
 
         XCTAssertEqual(fileSystem.requests.count, 1)
@@ -386,9 +395,11 @@ final class FilePaneViewModelTests: XCTestCase {
         let fileSystem = TestFileSystem()
         fileSystem.setItems([TestFileSystem.item(named: "Before.txt", in: sandbox.allowedDirectory)], for: sandbox.allowedDirectory)
         fileSystem.setMetadata(.init(resourceIdentifier: "directory", changeDate: Date(timeIntervalSinceReferenceDate: 1)), for: sandbox.allowedDirectory)
-        let viewModel = FilePaneViewModel(initialDirectory: sandbox.allowedDirectory, fileSystem: fileSystem, accessPolicy: sandbox.policy)
+        let cache = DirectorySnapshotCache()
+        let viewModel = FilePaneViewModel(initialDirectory: sandbox.allowedDirectory, fileSystem: fileSystem, accessPolicy: sandbox.policy, snapshotCache: cache)
 
         await load(viewModel)
+        await waitForSnapshot(cache, directory: viewModel.currentDirectory)
         fileSystem.setItems([TestFileSystem.item(named: "After.txt", in: sandbox.allowedDirectory)], for: sandbox.allowedDirectory)
         fileSystem.setMetadata(.init(resourceIdentifier: "directory", changeDate: Date(timeIntervalSinceReferenceDate: 2)), for: sandbox.allowedDirectory)
         await load(viewModel)
@@ -428,9 +439,11 @@ final class FilePaneViewModelTests: XCTestCase {
         let sandbox = try SandboxFixture(testCase: self)
         let fileSystem = TestFileSystem()
         fileSystem.setItems([TestFileSystem.item(named: "Stale.txt", in: sandbox.allowedDirectory)], for: sandbox.allowedDirectory)
-        let viewModel = FilePaneViewModel(initialDirectory: sandbox.allowedDirectory, fileSystem: fileSystem, accessPolicy: sandbox.policy)
+        let cache = DirectorySnapshotCache()
+        let viewModel = FilePaneViewModel(initialDirectory: sandbox.allowedDirectory, fileSystem: fileSystem, accessPolicy: sandbox.policy, snapshotCache: cache)
 
         await load(viewModel)
+        await waitForSnapshot(cache, directory: viewModel.currentDirectory)
         fileSystem.setMetadataError(NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoPermissionError), for: sandbox.allowedDirectory)
         var didReportLoaded = false
         viewModel.loadCurrentDirectory { didReportLoaded = true }
@@ -487,7 +500,8 @@ final class FilePaneViewModelTests: XCTestCase {
         let sandbox = try SandboxFixture(testCase: self)
         let fileSystem = SuspendedFileSystem()
         let monitorFactory = PaneMonitorSourceFactory()
-        let monitor = DirectoryMonitor(sourceFactory: monitorFactory)
+        let setup = DispatchQueue(label: "monitor.test.setup")
+        let monitor = DirectoryMonitor(sourceFactory: monitorFactory, setupQueue: setup)
         var viewModel: FilePaneViewModel? = FilePaneViewModel(
             initialDirectory: sandbox.allowedDirectory,
             fileSystem: fileSystem,
@@ -499,6 +513,7 @@ final class FilePaneViewModelTests: XCTestCase {
         await fileSystem.waitForRead()
         fileSystem.resume(items: [TestFileSystem.item(named: "Initial.txt", in: sandbox.allowedDirectory)])
         await waitUntilLoaded(try XCTUnwrap(viewModel))
+        setup.sync {}
         let source = try XCTUnwrap(monitorFactory.sources.first)
 
         viewModel?.loadCurrentDirectory(forceRefresh: true)
@@ -634,6 +649,42 @@ final class FilePaneViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.currentDirectory, newest)
         XCTAssertEqual(viewModel.navigationHistory.current, newest)
         XCTAssertEqual(viewModel.backDestination, second)
+    }
+
+    private func waitForSnapshot(_ cache: DirectorySnapshotCache, directory: URL) async {
+        let key = DirectorySnapshotCache.Key(directory: directory, includesHiddenFiles: false, sort: .init())
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        while cache.snapshot(for: key) == nil, ProcessInfo.processInfo.systemUptime < deadline { await Task.yield() }
+        XCTAssertNotNil(cache.snapshot(for: key))
+    }
+
+    func testBlockedCacheWriteAllowsNavigationAndCannotStoreSupersededListing() async throws {
+        let sandbox = try SandboxFixture(testCase: self)
+        let first = sandbox.allowedDirectory
+        let second = try sandbox.temporaryDirectory.folder("AllowedSandbox/Allowed/Second")
+        let fs = TestFileSystem()
+        fs.setItems([TestFileSystem.item(named: "First.txt", in: first)], for: first)
+        let started = expectation(description: "cache metadata read started")
+        let release = DispatchSemaphore(value: 0)
+        let finished = expectation(description: "cancelled metadata read returned")
+        fs.beforeMetadataRead = { url in
+            guard url == first else { return }
+            started.fulfill()
+            _ = await Task.detached { release.wait(timeout: .now() + 3) }.value
+            finished.fulfill()
+        }
+        let cache = DirectorySnapshotCache()
+        let model = FilePaneViewModel(initialDirectory: first, fileSystem: fs, accessPolicy: sandbox.policy, snapshotCache: cache)
+        model.loadCurrentDirectory()
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertEqual(model.visibleItems.map(\.filename), ["First.txt"])
+        model.navigate(to: second)
+        await waitForSnapshot(cache, directory: second)
+        XCTAssertEqual(model.currentDirectory, second)
+        release.signal()
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertNil(cache.snapshot(for: .init(directory: first, includesHiddenFiles: false, sort: .init())))
     }
 
     private func load(_ viewModel: FilePaneViewModel) async {

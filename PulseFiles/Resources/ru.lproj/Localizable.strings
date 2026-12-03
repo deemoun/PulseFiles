@@ -460,3 +460,13 @@
 "Different contents" = "Содержимое различается";
 "Version %@ (build %@)" = "Версия %@ (сборка %@)";
 "Development build" = "Сборка для разработки";
+
+"Grant access to reopen %@." = "Предоставьте доступ, чтобы снова открыть %@.";
+"Startup Folder Missing" = "Начальная папка не найдена";
+"Choose a folder to replace %@." = "Выберите другую папку вместо %@.";
+"Startup Folder Unavailable" = "Начальная папка недоступна";
+"Reconnect the volume or retry opening %@." = "Подключите том или попробуйте снова открыть %@.";
+"Retry" = "Повторить";
+"Not Now" = "Не сейчас";
+"Grant Access" = "Предоставить доступ";
+"Startup Folder Access Needed" = "Требуется доступ к начальной папке";

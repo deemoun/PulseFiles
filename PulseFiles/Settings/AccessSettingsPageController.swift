@@ -21,6 +21,7 @@ package final class AccessSettingsPageController: SettingsPageControllerBase {
     private let grantService: any FolderAccessGrantProviding
     private let standardAccess: any StandardFolderAccessProviding
     private let folderSelection: any AuthorizedFolderSelecting
+    private var pending = Set<StandardFolder>()
     private var states: [StandardFolder: StandardFolderAccessState] = [:]
 
     package init(accessPolicy: any AccessPolicyStatusProviding, accessGrantService: any FolderAccessGrantProviding, standardAccess: any StandardFolderAccessProviding, folderSelection: any AuthorizedFolderSelecting) {
@@ -64,6 +65,7 @@ package final class AccessSettingsPageController: SettingsPageControllerBase {
             let message = NSTextField(wrappingLabelWithString: stateMessage(folder)); message.textColor = .secondaryLabelColor
             let text = NSStackView(views: [NSTextField(labelWithString: folder.title), message]); text.orientation = .vertical; text.alignment = .leading
             let button = NSButton(title: "Request Access".localized, target: self, action: #selector(request(_:))); button.identifier = .init(folder.rawValue)
+            button.isEnabled = !pending.contains(folder) && states[folder] != .accessible
             let row = NSStackView(views: [text, button]); row.orientation = .horizontal; row.alignment = .centerY; rows.addArrangedSubview(row)
         }
         let privacy = NSButton(title: "Open Privacy Settings".localized, target: self, action: #selector(openPrivacy(_:)))
@@ -75,9 +77,20 @@ package final class AccessSettingsPageController: SettingsPageControllerBase {
         switch states[folder] { case .accessible: return "Accessible. PulseFiles completed a minimal folder read.".localized; case .deniedOrUnavailable: return "Denied or unavailable. Verify the folder exists and review access in System Settings if needed.".localized; case .requiresSystemSettingsReview: return "Requires review in System Settings. PulseFiles cannot change this privacy decision.".localized; case .blockedByExperimentalSandbox: return "Experimental sandbox mode blocks this folder unless it has a separate folder-access grant.".localized; case nil: return "Selecting Request Access asks macOS for access when needed.".localized }
     }
     @objc private func grant(_ sender: Any?) { let window = rootView.window; folderSelection.selectFolder(for: .init(prompt: "Grant Access".localized, message: "Choose a folder to grant PulseFiles access.".localized, acceptsExistingAccessibleURL: false, presentingWindow: window)) { [weak self] result in self?.grantService.refreshResolvedGrants(); self?.reloadFromSettings(); if case .failure(let failure) = result { self?.folderSelection.presentFailure(failure, in: window) } } }
-    @objc private func refresh(_ sender: Any?) { grantService.refreshResolvedGrants(); reloadFromSettings() }
-    @objc private func revoke(_ sender: FolderAccessGrantButton) { guard let url = sender.grantURL else { return }; _ = grantService.removeGrant(for: url); reloadFromSettings() }
-    @objc private func request(_ sender: NSButton) { guard let raw = sender.identifier?.rawValue, let folder = StandardFolder(rawValue: raw) else { return }; states[folder] = standardAccess.requestAccess(for: folder); reloadFromSettings() }
+    @objc private func refresh(_ sender: Any?) { grantService.refreshResolvedGrants(); states.removeAll(); reloadFromSettings() }
+    @objc private func revoke(_ sender: FolderAccessGrantButton) { guard let url = sender.grantURL else { return }; _ = grantService.removeGrant(for: url); states.removeAll(); reloadFromSettings() }
+    @objc private func request(_ sender: NSButton) {
+        guard let raw = sender.identifier?.rawValue, let folder = StandardFolder(rawValue: raw),
+              states[folder] != .accessible, pending.insert(folder).inserted else { return }
+        sender.isEnabled = false
+        let service = standardAccess
+        Task {
+            let state = await Task.detached(priority: .userInitiated) { service.requestAccess(for: folder) }.value
+            pending.remove(folder)
+            states[folder] = state
+            reloadFromSettings()
+        }
+    }
     @objc private func openPrivacy(_ sender: Any?) { guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") else { return }; NSWorkspace.shared.open(url) }
 }
 

@@ -3,6 +3,7 @@
 
 import PulseFilesCapabilities
 import Foundation
+import Darwin
 import PulseFilesModels
 import PulseFilesUtilities
 
@@ -36,8 +37,35 @@ package final class StartupNavigationService: StartupDirectoryResolving {
         let path = selected ?? visited ?? fallback.path
         let source: StartupDirectorySource = selected != nil ? .userSelected : (visited != nil ? .lastVisited : .default)
         let requested = URL(fileURLWithPath: path, isDirectory: true)
-        guard !policy.canAccess(requested) else { return .init(directory: requested, requestedDirectory: requested, source: source, needsAccessRecovery: false) }
-        return .init(directory: policy.validatedDirectory(fallback), requestedDirectory: requested, source: source, needsAccessRecovery: source == .userSelected)
+        let access = policy
+        let allowed = access.canAccess(requested)
+        let failure: StartupDirectoryFailure?
+        if !allowed && access.isEnabled {
+            failure = .permissionDenied
+        } else {
+            failure = access.withAccess(to: [requested]) { Self.failureOpening(requested, allowed: allowed) }
+        }
+        return .init(directory: failure == nil ? requested : access.validatedDirectory(fallback),
+                     requestedDirectory: requested, source: source, failure: source == .userSelected ? failure : nil)
+    }
+
+    private static func failureOpening(_ directory: URL, allowed: Bool) -> StartupDirectoryFailure? {
+        var info = stat()
+        if stat(directory.path, &info) == 0 {
+            guard info.st_mode & S_IFMT == S_IFDIR else { return .missingFolder }
+            return allowed ? nil : .permissionDenied
+        }
+        switch errno {
+        case EACCES, EPERM: return .permissionDenied
+        case ENOENT, ENOTDIR:
+            let components = directory.standardizedFileURL.pathComponents
+            if components.count >= 3, components[1] == "Volumes" {
+                let mount = URL(fileURLWithPath: "/Volumes").appendingPathComponent(components[2])
+                if stat(mount.path, &info) != 0 { return .unavailable }
+            }
+            return .missingFolder
+        default: return .unavailable
+        }
     }
 
     package func validatedSavedDirectory(path: String?, fallback: URL) -> URL {

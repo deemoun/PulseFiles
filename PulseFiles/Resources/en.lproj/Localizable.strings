@@ -460,3 +460,13 @@
 "Different contents" = "Different contents";
 "Version %@ (build %@)" = "Version %@ (build %@)";
 "Development build" = "Development build";
+
+"Grant access to reopen %@." = "Grant access to reopen %@.";
+"Startup Folder Missing" = "Startup Folder Missing";
+"Choose a folder to replace %@." = "Choose a folder to replace %@.";
+"Startup Folder Unavailable" = "Startup Folder Unavailable";
+"Reconnect the volume or retry opening %@." = "Reconnect the volume or retry opening %@.";
+"Retry" = "Retry";
+"Not Now" = "Not Now";
+"Grant Access" = "Grant Access";
+"Startup Folder Access Needed" = "Startup Folder Access Needed";

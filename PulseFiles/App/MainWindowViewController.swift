@@ -487,18 +487,41 @@ final class MainWindowViewController: NSViewController, WorkflowWindowProviding,
         ]
         guard let recovery = recoveries.first(where: { $0.1.needsAccessRecovery }) else { return }
 
+        presentStartupRecovery(recovery.1, for: recovery.0)
+    }
+
+    private func presentStartupRecovery(_ resolution: StartupDirectoryResolution, for paneID: PaneID) {
+        guard let failure = resolution.failure else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Startup Folder Access Needed".localized
-        alert.informativeText = "PulseFiles could not access %@, so this pane opened a safe default instead. Choose Folder… to grant access deliberately.".localized(with: recovery.1.requestedDirectory.path)
-        alert.addButton(withTitle: "Choose Folder…".localized)
+        let path = resolution.requestedDirectory.path
+        switch failure {
+        case .permissionDenied:
+            alert.messageText = "Startup Folder Access Needed".localized
+            alert.informativeText = "Grant access to reopen %@.".localized(with: path)
+            alert.addButton(withTitle: "Grant Access".localized)
+        case .missingFolder:
+            alert.messageText = "Startup Folder Missing".localized
+            alert.informativeText = "Choose a folder to replace %@.".localized(with: path)
+            alert.addButton(withTitle: "Choose Folder…".localized)
+        case .unavailable:
+            alert.messageText = "Startup Folder Unavailable".localized
+            alert.informativeText = "Reconnect the volume or retry opening %@.".localized(with: path)
+            alert.addButton(withTitle: "Retry".localized)
+        }
         alert.addButton(withTitle: "Not Now".localized)
         let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            guard response == .alertFirstButtonReturn else { return }
-            if recovery.0 == .left {
-                self?.leftPane.chooseDirectoryForAccessRecovery()
+            guard response == .alertFirstButtonReturn, let self else { return }
+            let pane = paneID == .left ? self.leftPane : self.rightPane
+            if failure == .unavailable {
+                let retry = self.settings.startupDirectoryResolution(for: paneID)
+                if retry.failure != nil { self.presentStartupRecovery(retry, for: paneID) }
+                else { pane.navigate(to: retry.directory) }
             } else {
-                self?.rightPane.chooseDirectoryForAccessRecovery()
+                pane.chooseRecoveryDirectory(
+                    initialDirectory: failure == .permissionDenied ? resolution.requestedDirectory : pane.currentDirectory,
+                    requireGrant: failure == .permissionDenied
+                )
             }
         }
         if let window = view.window {

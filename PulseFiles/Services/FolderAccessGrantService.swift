@@ -31,8 +31,10 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
     private let fileManager: FileManager
     private let startSecurityScopedAccess: (URL) -> Bool
     private let stopSecurityScopedAccess: (URL) -> Void
+    private let grantLock = NSRecursiveLock()
     private var resolvedGrants: [String: URL] = [:]
-    private(set) var staleGrantURLs: [URL] = []
+    private var staleURLs: [URL] = []
+    var staleGrantURLs: [URL] { grantLock.withLock { staleURLs } }
 
     package init(
         defaults: UserDefaults = .standard,
@@ -56,6 +58,8 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
             return grants
         }
         set {
+            grantLock.lock()
+            defer { grantLock.unlock() }
             guard store(newValue) else { return }
             // Consumers share this long-lived capability, so replacing grants
             // must update its resolved security-scoped view synchronously.
@@ -65,6 +69,8 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
 
     @discardableResult
     package func grantAccess(to directory: URL, requireWritable: Bool = false) throws -> FolderAccessGrant {
+        grantLock.lock()
+        defer { grantLock.unlock() }
         var isDirectory = ObjCBool(false)
         guard fileManager.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw CocoaError(.fileNoSuchFile)
@@ -90,9 +96,11 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
     }
 
     package func resolveStoredBookmarks() {
+        grantLock.lock()
+        defer { grantLock.unlock() }
         defer { notifyGrantChange() }
         resolvedGrants.removeAll()
-        staleGrantURLs.removeAll()
+        staleURLs.removeAll()
         var resolvedStoredGrants: [FolderAccessGrant] = []
         var shouldRewriteStoredGrants = false
 
@@ -113,7 +121,7 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
                         resolvedGrant = FolderAccessGrant(url: standardized, bookmarkData: data)
                         shouldRewriteStoredGrants = true
                     } catch {
-                        staleGrantURLs.append(standardized)
+                        staleURLs.append(standardized)
                         resolvedStoredGrants.append(grant)
                         continue
                     }
@@ -124,7 +132,7 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
                 }
                 resolvedStoredGrants.append(resolvedGrant)
             } catch {
-                staleGrantURLs.append(grant.url)
+                staleURLs.append(grant.url)
                 resolvedStoredGrants.append(grant)
             }
         }
@@ -140,6 +148,8 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
     /// Removes the persisted capability for a folder and immediately refreshes the resolved state.
     @discardableResult
     package func removeGrant(for directory: URL) -> Bool {
+        grantLock.lock()
+        defer { grantLock.unlock() }
         let path = normalizedPath(directory)
         let stored = grants
         let remaining = stored.filter { normalizedPath($0.url) != path }
@@ -201,7 +211,7 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
         let retainedPaths = Set(stored.map { normalizedPath($0.url) })
         resolvedGrants = resolvedGrants.filter { retainedPaths.contains($0.key) }
         resolvedGrants[path] = resolvedURL
-        staleGrantURLs.removeAll { normalizedPath($0) == path || !retainedPaths.contains(normalizedPath($0)) }
+        staleURLs.removeAll { normalizedPath($0) == path || !retainedPaths.contains(normalizedPath($0)) }
         notifyGrantChange()
     }
 
@@ -234,17 +244,17 @@ package final class FolderAccessGrantService: FolderAccessGrantProviding {
 
     private func resolvedGrant(containing url: URL) -> URL? {
         let candidate = normalizedPath(url)
-        return resolvedGrants.values.filter { grantURL in
-            let grantPath = normalizedPath(grantURL)
-            return candidate == grantPath || candidate.hasPrefix(grantPath + "/")
-        }.max { normalizedPath($0).count < normalizedPath($1).count }
+        let snapshot = grantLock.withLock { resolvedGrants }
+        return snapshot.filter { path, _ in
+            candidate == path || candidate.hasPrefix(path == "/" ? "/" : path + "/")
+        }.max { $0.key.count < $1.key.count }?.value
     }
 
     private func storedGrant(containing url: URL) -> FolderAccessGrant? {
         let candidate = normalizedPath(url)
         return grants.first { grant in
             let grantPath = normalizedPath(grant.url)
-            return candidate == grantPath || candidate.hasPrefix(grantPath + "/")
+            return candidate == grantPath || candidate.hasPrefix(grantPath == "/" ? "/" : grantPath + "/")
         }
     }
 

@@ -88,6 +88,7 @@ package final class DirectoryMonitor {
     private var debounceGeneration = 0
     private var onChangeHandler: (() -> Void)?
 
+    private let setupQueue: DispatchQueue
     private let stateQueue: DispatchQueue
     private let queueIdentity = UUID()
     private let sourceFactory: DirectoryMonitorSourceFactory
@@ -96,8 +97,10 @@ package final class DirectoryMonitor {
     package init(
         sourceFactory: DirectoryMonitorSourceFactory = SystemDirectoryMonitorSourceFactory(),
         debounceScheduler: DirectoryMonitorDebounceScheduling = DispatchDirectoryMonitorDebounceScheduler(),
-        queue: DispatchQueue? = nil
+        queue: DispatchQueue? = nil,
+        setupQueue: DispatchQueue = DispatchQueue(label: "com.pulsefiles.directory-monitor.setup", qos: .utility)
     ) {
+        self.setupQueue = setupQueue
         stateQueue = queue ?? DispatchQueue(label: "com.pulsefiles.directory-monitor", qos: .utility)
         self.sourceFactory = sourceFactory
         self.debounceScheduler = debounceScheduler
@@ -105,21 +108,32 @@ package final class DirectoryMonitor {
     }
 
     package func startMonitoring(_ url: URL) {
-        let normalizedURL = url.standardizedFileURL.resolvingSymlinksInPath()
         withState {
-            guard monitoredURL != normalizedURL || source == nil else { return }
+            guard monitoredURL != url else { return }
             stopLocked()
-
-            monitoredURL = normalizedURL
-            let monitorGeneration = generation
-            guard let handle = sourceFactory.makeSource(for: normalizedURL, queue: stateQueue) else { return }
-
-            fileDescriptor = handle.fileDescriptor
-            handle.source.setEventHandler { [weak self] in
-                self?.handleEvent(for: monitorGeneration)
+            monitoredURL = url
+            let requested = generation
+            setupQueue.async { [weak self] in
+                guard let self, self.withState({ self.generation == requested }) else { return }
+                let path = url.standardizedFileURL.resolvingSymlinksInPath()
+                let handle = self.sourceFactory.makeSource(for: path, queue: self.stateQueue)
+                self.withState {
+                    guard self.generation == requested else {
+                        // A newly created dispatch source must be resumed before disposal.
+                        handle?.source.resume()
+                        handle?.source.cancel()
+                        return
+                    }
+                    guard let handle else {
+                        self.monitoredURL = nil
+                        return
+                    }
+                    self.fileDescriptor = handle.fileDescriptor
+                    handle.source.setEventHandler { [weak self] in self?.handleEvent(for: requested) }
+                    self.source = handle.source
+                    handle.source.resume()
+                }
             }
-            source = handle.source
-            handle.source.resume()
         }
     }
 

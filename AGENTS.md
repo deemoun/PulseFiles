@@ -104,6 +104,32 @@ The package uses Swift tools 5.9. Build scripts use isolated SwiftPM paths under
   dependency injection for testable logic, and avoid unjustified force unwraps or
   new global mutable state.
 
+## Reef compatibility
+
+Keep the same macOS app usable on Intel and Apple Silicon. When adding a
+framework or system API, check the linked release executable for both slices.
+The [universal build workflow](.github/workflows/unsigned-universal.yml)
+contains the architecture and known unsupported-import checks.
+
+For a Reef runtime check, launch the packaged app in Cutefish, open two
+disposable folders, switch panes with Tab, and exercise the changed workflow.
+Record the Reef version, CPU architecture, and observed result. If a guest is
+unavailable, report the native macOS and binary checks that actually ran.
+
+## Folder loading and responsiveness
+
+- Display a freshly enumerated listing as soon as it is ready. Keep optional
+  cache writes and watcher setup off the path between opening a folder and
+  seeing its contents. Validate a cached listing before reusing it.
+- Keep the other pane usable during slow I/O. When navigation changes, discard
+  late results from the old request. Exercise this with a deliberately blocked
+  filesystem read or watcher registration.
+- For large-folder work, measure enumeration, per-file metadata, sorting, and
+  table rendering separately. Record the entry count and whether the cache was
+  warm. Measure disk-backed navigation when reporting folder-opening latency.
+- Run the focused regression suites with
+  `swift test --filter 'FilePaneViewModelTests|DirectoryMonitorTests|DirectorySnapshotCacheTests|FileSystemOperationSchedulerTests'`.
+
 ## Completion checklist
 
 Before handoff:

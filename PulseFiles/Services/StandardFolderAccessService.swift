@@ -3,6 +3,7 @@
 
 import PulseFilesCapabilities
 import Foundation
+import Darwin
 
 private extension StandardFolder {
     var searchPathDirectory: FileManager.SearchPathDirectory {
@@ -29,7 +30,10 @@ package final class StandardFolderAccessService {
         accessPolicy: SandboxFileAccessPolicy = .current,
         urlResolver: @escaping URLResolver = { FileManager.default.urls(for: $0, in: .userDomainMask).first },
         directoryReader: @escaping DirectoryReader = { url in
-            _ = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+            guard let directory = opendir(url.path) else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+            defer { closedir(directory) }
+            errno = 0
+            if readdir(directory) == nil && errno != 0 { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
         }
     ) {
         self.accessPolicy = accessPolicy

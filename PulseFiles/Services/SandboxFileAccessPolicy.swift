@@ -270,7 +270,7 @@ package final class SandboxFileAccessPolicy: BrowseAccessPolicy, OperationScopeA
     private func contains(_ candidate: URL, within container: URL) -> Bool {
         let containerPath = normalizedPath(container)
         let candidatePath = normalizedPath(candidate)
-        return candidatePath == containerPath || candidatePath.hasPrefix(containerPath + "/")
+        return candidatePath == containerPath || candidatePath.hasPrefix(containerPath == "/" ? "/" : containerPath + "/")
     }
 
     private func logDecision(_ level: DiagnosticLogLevel, allowed: Bool, url: URL, reason: String) {

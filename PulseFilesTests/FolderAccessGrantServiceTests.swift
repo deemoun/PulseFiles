@@ -43,6 +43,16 @@ final class FolderAccessGrantServiceTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    func testVolumeRootGrantCoversNestedFolders() throws {
+        let service = FolderAccessGrantService(defaults: fixture.defaults, resolver: FakeFolderAccessBookmarkResolver(),
+                                               startSecurityScopedAccess: { _ in true }, stopSecurityScopedAccess: { _ in })
+        let root = URL(fileURLWithPath: "/", isDirectory: true)
+        let folder = try temporaryDirectory.folder("Nested")
+        try service.grantAccess(to: root)
+        XCTAssertEqual(try service.grantAccess(to: folder).url.path, "/")
+        XCTAssertEqual(service.grants.count, 1)
+    }
+
     func testGrantPersistsBookmarkDataAndResolvesOnReload() throws {
         let grantedFolder = try temporaryDirectory.folder("Granted")
         let service = FolderAccessGrantService(defaults: fixture.defaults, resolver: FakeFolderAccessBookmarkResolver(), startSecurityScopedAccess: { _ in true }, stopSecurityScopedAccess: { _ in })

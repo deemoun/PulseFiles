@@ -71,6 +71,29 @@ private struct DelayedProbe: FileSystemProbing {
 }
 
 final class FileSystemOperationSchedulerTests: XCTestCase {
+    func testCancellingRunningPaneLoadReachesEnumerationWorker() async throws {
+        let scheduler = FileSystemOperationScheduler(configuration: .init(maximumConcurrentOperations: 1))
+        let started = expectation(description: "Directory enumeration started")
+        let work = Task {
+            try await scheduler.submit(priority: .visiblePane) {
+                started.fulfill()
+                let deadline = ProcessInfo.processInfo.systemUptime + 2
+                while ProcessInfo.processInfo.systemUptime < deadline {
+                    try Task.checkCancellation()
+                    Thread.sleep(forTimeInterval: 0.001)
+                }
+            }
+        }
+        await fulfillment(of: [started], timeout: 2)
+        work.cancel()
+        do {
+            try await work.value
+            XCTFail("The cancelled enumeration continued to its deadline")
+        } catch is CancellationError {}
+        let next = try await scheduler.submit(priority: .visiblePane) { 42 }
+        XCTAssertEqual(next, 42)
+    }
+
     func testInspectionConcurrencyIsBoundedIndependently() async {
         let scheduler = FileSystemOperationScheduler(configuration: .init(
             maximumConcurrentOperations: 3, maximumQueuedOperations: 4,
